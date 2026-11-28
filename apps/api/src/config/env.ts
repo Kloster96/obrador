@@ -14,12 +14,15 @@ const envSchema = z.object({
     .min(1)
     .regex(/^postgres(ql)?:\/\//, 'must start with postgresql://'),
 
-  MINIO_ENDPOINT: z.string().min(1),
-  MINIO_PORT: z.coerce.number().int().min(1).max(65535),
-  MINIO_USE_SSL: z.enum(['true', 'false']).transform((v) => v === 'true'),
-  MINIO_ACCESS_KEY: z.string().min(3),
-  MINIO_SECRET_KEY: z.string().min(8),
-  MINIO_BUCKET: z.string().min(3),
+  S3_ENDPOINT: z.string().url(),
+  S3_REGION: z.string().min(1).default('us-east-1'),
+  S3_FORCE_PATH_STYLE: z
+    .enum(['true', 'false'])
+    .default('true')
+    .transform((v) => v === 'true'),
+  S3_ACCESS_KEY: z.string().min(3),
+  S3_SECRET_KEY: z.string().min(8),
+  S3_BUCKET: z.string().min(3),
 
   N8N_WEBHOOK_BASE_URL: z.string().url(),
   N8N_WEBHOOK_HMAC_SECRET: z.string().min(32, 'must be at least 32 characters'),

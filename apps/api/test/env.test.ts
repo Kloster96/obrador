@@ -5,12 +5,10 @@ const validEnv: NodeJS.ProcessEnv = {
   NODE_ENV: 'test',
   PORT: '3000',
   DATABASE_URL: 'postgresql://user:pass@localhost:5432/db',
-  MINIO_ENDPOINT: 'localhost',
-  MINIO_PORT: '9000',
-  MINIO_USE_SSL: 'false',
-  MINIO_ACCESS_KEY: 'access-key',
-  MINIO_SECRET_KEY: 'secret-key-123',
-  MINIO_BUCKET: 'obrador',
+  S3_ENDPOINT: 'http://localhost:9000',
+  S3_ACCESS_KEY: 'access-key',
+  S3_SECRET_KEY: 'secret-key-123',
+  S3_BUCKET: 'obrador',
   N8N_WEBHOOK_BASE_URL: 'http://localhost:5678/webhook',
   N8N_WEBHOOK_HMAC_SECRET: 'x'.repeat(32),
   JWT_ACCESS_SECRET: 'a'.repeat(32),
@@ -25,8 +23,25 @@ describe('loadEnv', () => {
 
     expect(env.PORT).toBe(3000);
     expect(env.LOG_LEVEL).toBe('info');
-    expect(env.MINIO_USE_SSL).toBe(false);
-    expect(env.MINIO_PORT).toBe(9000);
+    expect(env.S3_REGION).toBe('us-east-1');
+    expect(env.S3_FORCE_PATH_STYLE).toBe(true);
+  });
+
+  it('parses S3_FORCE_PATH_STYLE=false', () => {
+    expect(loadEnv({ ...validEnv, S3_FORCE_PATH_STYLE: 'false' }).S3_FORCE_PATH_STYLE).toBe(false);
+  });
+
+  it('rejects short S3 credentials without echoing their value', () => {
+    const shortSecret = 'short';
+    try {
+      loadEnv({ ...validEnv, S3_SECRET_KEY: shortSecret });
+      expect.unreachable('should have thrown');
+    } catch (err) {
+      const message = (err as Error).message;
+      expect(message).toContain('S3_SECRET_KEY');
+      expect(message).not.toContain(shortSecret);
+    }
+    expect(() => loadEnv({ ...validEnv, S3_ACCESS_KEY: 'ab' })).toThrow(EnvValidationError);
   });
 
   it('fails listing every missing variable by name', () => {
