@@ -1,0 +1,82 @@
+# Obrador
+
+> Sistema de gestión para contratistas industriales. **Estado: Fase 0 (base del proyecto), en construcción.**
+
+## El problema
+
+Las contratistas del Polo Petroquímico y el puerto de Bahía Blanca cargan partes diarios en papel o Excel, y a fin de mes pierden días armando la certificación de horas, así que cobran tarde.
+Además, cada planta exige documentación vigente de cada empleado; si algo vence, no puede entrar, y hoy los vencimientos se controlan a mano.
+Obrador digitaliza partes, documentación y certificaciones, y automatiza avisos con n8n.
+
+## Stack
+
+| Capa                 | Tecnología                                                         |
+| -------------------- | ------------------------------------------------------------------ |
+| Monorepo             | npm workspaces, TypeScript `strict`                                |
+| Backend              | Node.js + Express, Zod, pino (Prisma + PostgreSQL desde la Fase 1) |
+| Frontend             | React + Vite + Tailwind (PWA, mobile-first)                        |
+| Archivos             | MinIO (bucket privado)                                             |
+| Automatización       | n8n autohosteado, con su propio PostgreSQL                         |
+| Emails de desarrollo | Mailpit                                                            |
+| Calidad              | ESLint, Prettier, Vitest, Supertest, GitHub Actions, gitleaks      |
+
+## Estructura
+
+```
+apps/api         API Express
+apps/web         Frontend React + Vite
+packages/shared  Roles, esquemas Zod y constantes compartidas
+infra/           Docker Compose y scripts
+n8n/workflows/   Workflows exportados (sin credenciales)
+docs/            ADRs, seguridad, reglas de negocio, guía de aprendizaje
+```
+
+## Quickstart (en construcción)
+
+> Todavía no hay seed ni datos demo. Hoy se levanta la infraestructura y la API con `/health`.
+
+```bash
+cp .env.example .env              # y reemplazá todos los "change-me"
+npm install
+docker compose --env-file .env -f infra/docker-compose.yml up -d
+npm run dev -w @obrador/api       # API en http://localhost:4000/health
+npm run dev -w @obrador/web       # Web en http://localhost:5173
+```
+
+### Puertos
+
+Todo escucha solo en `127.0.0.1`.
+
+| Servicio            | Puerto en el host                |
+| ------------------- | -------------------------------- |
+| Postgres de la app  | 5434                             |
+| Postgres de n8n     | no se publica (solo red interna) |
+| MinIO API / consola | 9000 / 9001                      |
+| n8n                 | 5678                             |
+| Mailpit UI / SMTP   | 8025 / 1025                      |
+| API                 | 4000                             |
+| Web (Vite)          | 5173                             |
+
+> Por qué 5434 y no 5432/5433: en esta máquina el 5432 lo usa un Postgres nativo y el 5433 otro contenedor local. Se cambia con `POSTGRES_HOST_PORT` en `.env`.
+
+## Cómo correr los tests
+
+```bash
+npm run lint
+npm run typecheck
+npm test
+npm run build
+```
+
+## Próximos pasos (fuera de alcance por ahora)
+
+- Facturación electrónica con ARCA.
+- Liquidación de sueldos.
+- Modo offline completo de la PWA.
+- WhatsApp Business API.
+- Antivirus en archivos subidos.
+- Portal con cuenta propia para los clientes.
+
+## Summary in English
+
+Obrador is a portfolio-grade system for industrial contractors in Bahía Blanca, Argentina. It replaces paper/Excel daily timesheets with a mobile-first PWA, tracks per-employee documents and client eligibility, generates monthly hour certifications, and uses self-hosted n8n for automations (expiry alerts, reminders, certification delivery). Stack: TypeScript monorepo, Express, Prisma + PostgreSQL, React + Vite + Tailwind, MinIO, n8n, Docker Compose, GitHub Actions. Business logic lives in the backend; n8n only orchestrates. Currently at Phase 0: monorepo, tooling, CI and local infrastructure are in place. Docs are in Spanish; code is in English.
