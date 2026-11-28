@@ -1,0 +1,9 @@
+# STUB: this file is completed in Phase 8 (hardening and deployment).
+# Target design, NOT implemented yet:
+#   - postgres, minio and n8n WITHOUT published ports (internal Docker network only)
+#   - n8n reachable only through Caddy with authentication
+#   - api/web containers running as non-root, DB user without admin privileges
+# Do not use this file to deploy anything today.
+name: obrador-prod
+
+services: {}
