@@ -4,7 +4,7 @@ Management system for industrial contractors: timesheets, employee documents, mo
 
 ## Stack
 
-npm workspaces monorepo, TypeScript `strict`, Node >=22. API: Express + Zod + pino (Prisma + PostgreSQL from Phase 1). Web: React + Vite + Tailwind (PWA, mobile-first). Files: MinIO. Automation: n8n. Dev emails: Mailpit. Tests: Vitest, Supertest, Playwright (later). CI: GitHub Actions.
+npm workspaces monorepo, TypeScript `strict`, Node >=22. API: Express + Zod + pino (Prisma + PostgreSQL from Phase 1). Web: React + Vite + Tailwind (PWA, mobile-first). Files: S3-compatible storage (RustFS in dev, accessed only through the S3 API; env vars `S3_*`). Automation: n8n. Dev emails: Mailpit. Tests: Vitest, Supertest, Playwright (later). CI: GitHub Actions.
 
 ## Structure
 

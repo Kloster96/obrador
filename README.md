@@ -15,7 +15,7 @@ Obrador digitaliza partes, documentación y certificaciones, y automatiza avisos
 | Monorepo             | npm workspaces, TypeScript `strict`                                |
 | Backend              | Node.js + Express, Zod, pino (Prisma + PostgreSQL desde la Fase 1) |
 | Frontend             | React + Vite + Tailwind (PWA, mobile-first)                        |
-| Archivos             | MinIO (bucket privado)                                             |
+| Archivos             | S3-compatible (RustFS), bucket privado                             |
 | Automatización       | n8n autohosteado, con su propio PostgreSQL                         |
 | Emails de desarrollo | Mailpit                                                            |
 | Calidad              | ESLint, Prettier, Vitest, Supertest, GitHub Actions, gitleaks      |
@@ -47,15 +47,17 @@ npm run dev -w @obrador/web       # Web en http://localhost:5173
 
 Todo escucha solo en `127.0.0.1`.
 
-| Servicio            | Puerto en el host                |
-| ------------------- | -------------------------------- |
-| Postgres de la app  | 5434                             |
-| Postgres de n8n     | no se publica (solo red interna) |
-| MinIO API / consola | 9000 / 9001                      |
-| n8n                 | 5678                             |
-| Mailpit UI / SMTP   | 8025 / 1025                      |
-| API                 | 4000                             |
-| Web (Vite)          | 5173                             |
+| Servicio                | Puerto en el host                |
+| ----------------------- | -------------------------------- |
+| Postgres de la app      | 5434                             |
+| Postgres de n8n         | no se publica (solo red interna) |
+| RustFS S3 API / consola | 9000 / 9001                      |
+| n8n                     | 5678                             |
+| Mailpit UI / SMTP       | 8025 / 1025                      |
+| API                     | 4000                             |
+| Web (Vite)              | 5173                             |
+
+> La consola de RustFS está en `http://localhost:9001/rustfs/console/` (la raíz `/` responde 403). Entrás con `S3_ACCESS_KEY` / `S3_SECRET_KEY`. El almacenamiento se accede por la API S3, así que RustFS se puede cambiar por otro proveedor sin tocar código: ver [ADR-003](docs/adr/ADR-003-s3-compatible-storage-rustfs.md).
 
 > Por qué 5434 y no 5432/5433: en esta máquina el 5432 lo usa un Postgres nativo y el 5433 otro contenedor local. Se cambia con `POSTGRES_HOST_PORT` en `.env`.
 
@@ -79,4 +81,4 @@ npm run build
 
 ## Summary in English
 
-Obrador is a portfolio-grade system for industrial contractors in Bahía Blanca, Argentina. It replaces paper/Excel daily timesheets with a mobile-first PWA, tracks per-employee documents and client eligibility, generates monthly hour certifications, and uses self-hosted n8n for automations (expiry alerts, reminders, certification delivery). Stack: TypeScript monorepo, Express, Prisma + PostgreSQL, React + Vite + Tailwind, MinIO, n8n, Docker Compose, GitHub Actions. Business logic lives in the backend; n8n only orchestrates. Currently at Phase 0: monorepo, tooling, CI and local infrastructure are in place. Docs are in Spanish; code is in English.
+Obrador is a portfolio-grade system for industrial contractors in Bahía Blanca, Argentina. It replaces paper/Excel daily timesheets with a mobile-first PWA, tracks per-employee documents and client eligibility, generates monthly hour certifications, and uses self-hosted n8n for automations (expiry alerts, reminders, certification delivery). Stack: TypeScript monorepo, Express, Prisma + PostgreSQL, React + Vite + Tailwind, S3-compatible storage (RustFS), n8n, Docker Compose, GitHub Actions. Business logic lives in the backend; n8n only orchestrates. Currently at Phase 0: monorepo, tooling, CI and local infrastructure are in place. Docs are in Spanish; code is in English.

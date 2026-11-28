@@ -9,7 +9,7 @@
 - Logs JSON con pino y redacción de `password`, `token`, `authorization` y `cookie`.
 - `helmet` y límite de 1 MB en el body JSON.
 - `/health` sin datos sensibles.
-- Docker Compose de desarrollo con todos los puertos atados a `127.0.0.1`; el Postgres de n8n no publica puerto; bucket de MinIO privado.
+- Docker Compose de desarrollo con todos los puertos atados a `127.0.0.1`; el Postgres de n8n no publica puerto; bucket S3 (RustFS) privado.
 - CI con `npm audit --audit-level=high`, gitleaks y Dependabot.
 
 ## Pendiente

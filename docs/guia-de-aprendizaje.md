@@ -10,9 +10,10 @@ Se actualiza al final de cada fase.
 - **TypeScript `strict`, ESLint, Prettier y Vitest**: errores que se detectan antes de ejecutar.
 - **API mínima** con `GET /health`, logger con redacción de datos sensibles y validación de variables de entorno que corta el arranque si falta algo.
 - **`createApp` separado de `listen`**: así los tests con Supertest levantan la app sin abrir un puerto.
-- **Docker Compose**: Postgres (app), Postgres (n8n), MinIO, n8n y Mailpit, con healthchecks y puertos solo en `127.0.0.1`.
+- **Docker Compose**: Postgres (app), Postgres (n8n), almacenamiento S3-compatible (RustFS), n8n y Mailpit, con healthchecks y puertos solo en `127.0.0.1`.
 - **CI** (lint, typecheck, test, build, audit, gitleaks) y Dependabot.
-- **ADR-001 y ADR-002**: dejan registradas las decisiones más preguntadas.
+- **ADR-001, ADR-002 y ADR-003**: dejan registradas las decisiones más preguntadas. El ADR-003 cuenta por qué se reemplazó MinIO por RustFS durante la Fase 0: MinIO dejó de publicar imágenes comunitarias y `docker compose up` fallaba.
+- **Variables `S3_*` y versión fijada**: las variables no llevan el nombre del proveedor y la imagen usa un tag concreto (nunca `latest`), así el entorno se reproduce igual dentro de seis meses.
 
 ### Conceptos clave
 
@@ -30,3 +31,4 @@ Se actualiza al final de cada fase.
 3. **¿Para qué separar `createApp` de `listen`?** Para testear con Supertest sin ocupar un puerto y mantener el arranque separado de la configuración de la app.
 4. **¿Qué hace la validación de entorno al arrancar?** Valida con Zod todas las variables y, si falta alguna, corta con un mensaje claro que lista los nombres (nunca los valores).
 5. **¿Cómo evitás subir secretos al repo?** `.env` ignorado, `.env.example` con placeholders, gitleaks en CI y logs con redacción.
+6. **¿Por qué el storage se usa por la API S3 y no con un SDK propio de un proveedor?** Porque S3 es el estándar de facto: RustFS, MinIO, AWS, Cloudflare R2 o Backblaze lo hablan. Con `@aws-sdk/client-s3`, `S3_ENDPOINT` y `forcePathStyle` el cambio de proveedor es solo configuración. Nos pasó de verdad: MinIO dejó de publicar imágenes y migramos sin tocar código de la app (ADR-003).

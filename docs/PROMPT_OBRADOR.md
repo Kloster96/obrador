@@ -1,5 +1,7 @@
 # Proyecto "Obrador" — Sistema de gestión para contratistas industriales
 
+> **Nota (2026-11-28):** durante la Fase 0 cambió la elección de almacenamiento: MinIO dejó de publicar imágenes comunitarias y se reemplazó por RustFS (compatible con S3). Las variables pasaron a ser `S3_*`. Detalle en [ADR-003](adr/ADR-003-s3-compatible-storage-rustfs.md).
+
 > Prompt inicial para Claude Code. Leelo completo antes de escribir código.
 > Trabajá **por fases**, en el orden indicado, y **frená al final de cada fase** para que yo revise y apruebe antes de seguir.
 
@@ -57,7 +59,7 @@ Usuarios: una empresa contratista (la "organización") con sus administrativos, 
 | Validación | **Zod** (esquemas compartidos entre backend y frontend) |
 | Frontend | React + Vite + Tailwind + React Router + TanStack Query + React Hook Form |
 | Mobile | Sin app nativa: el frontend es **mobile-first** y se instala como **PWA** (ver sección 7, diseño para gente grande) |
-| Archivos | **MinIO** (compatible con S3), bucket privado |
+| Archivos | Almacenamiento **compatible con S3** (RustFS en desarrollo), bucket privado |
 | Automatización | **n8n autohosteado** (Docker), con PostgreSQL propio |
 | Emails en desarrollo | **Mailpit** (captura los emails sin enviarlos) |
 | Testing | Vitest (unitarios), Supertest (integración contra una DB de test), Playwright (e2e) |
@@ -121,7 +123,7 @@ Proponé el `schema.prisma` completo a partir de esto. Podés ajustarlo, pero ju
 - **ApiKey**: hash, nombre, rol `SERVICE`, scopes, último uso.
 - **Employee**: legajo, nombre, apellido, DNI, CUIL, categoría (ej.: oficial, medio oficial, ayudante, soldador calificado), puesto, fecha de ingreso, activo, supervisor asignado.
 - **DocumentType**: nombre (ART, seguro de vida, apto médico, curso de trabajo en altura, inducción de planta…), alcance (`EMPLOYEE` o `COMPANY`), vigencia por defecto en días, si requiere revisión.
-- **EmployeeDocument** / **CompanyDocument**: tipo, archivo (key en MinIO, mimetype, tamaño, hash SHA-256), fecha de emisión, fecha de vencimiento, estado (`PENDING_REVIEW`, `APPROVED`, `REJECTED`, `EXPIRED`), revisado por, motivo de rechazo.
+- **EmployeeDocument** / **CompanyDocument**: tipo, archivo (key en el bucket S3, mimetype, tamaño, hash SHA-256), fecha de emisión, fecha de vencimiento, estado (`PENDING_REVIEW`, `APPROVED`, `REJECTED`, `EXPIRED`), revisado por, motivo de rechazo.
 - **Client**: razón social, CUIT, contacto para certificaciones (email), activo.
 - **ClientRequirement**: qué `DocumentType` exige cada cliente.
 - **WorkOrder** (orden de trabajo): cliente, número de OC del cliente, descripción, ubicación/planta, fecha de inicio, fecha de fin, estado (`OPEN`, `CLOSED`).
@@ -205,7 +207,7 @@ Tomá como referencia **OWASP Top 10** y **OWASP ASVS nivel 1**. Documentá todo
 
 **Archivos**
 - Solo PDF, JPG y PNG, verificados por **magic bytes** (no solo por extensión o mimetype declarado). Máximo 10 MB.
-- Se guardan en MinIO, en un bucket **privado**, con nombre UUID. Nunca se usa el nombre original como path.
+- Se guardan en el bucket S3-compatible, en un bucket **privado**, con nombre UUID. Nunca se usa el nombre original como path.
 - La descarga se hace mediante un endpoint autorizado que devuelve una **URL prefirmada de corta duración** (5 min).
 - Se guarda el hash SHA-256 de cada archivo.
 - Antivirus (ClamAV) como mejora opcional: documentarlo como "fuera de alcance / futuro".
@@ -225,7 +227,7 @@ Tomá como referencia **OWASP Top 10** y **OWASP ASVS nivel 1**. Documentá todo
 - `helmet` con CSP razonable, CORS limitado al origen del frontend y HTTPS en producción (reverse proxy con Caddy).
 - **Secretos solo en variables de entorno**: `.env` en `.gitignore`, `.env.example` completo sin valores reales y validación de variables al arrancar (con Zod: si falta una, la app no arranca).
 - `npm audit` en CI y Dependabot activado. **gitleaks** (o similar) en CI para detectar secretos commiteados por error.
-- **Docker en producción**: contenedores con usuario no root; PostgreSQL, MinIO y n8n **sin puertos expuestos a internet** (solo en la red interna de Docker, y n8n detrás de Caddy con autenticación); la app se conecta a la DB con un usuario sin permisos de administrador.
+- **Docker en producción**: contenedores con usuario no root; PostgreSQL, el storage S3 y n8n **sin puertos expuestos a internet** (solo en la red interna de Docker, y n8n detrás de Caddy con autenticación); la app se conecta a la DB con un usuario sin permisos de administrador.
 - Endpoint `/health` sin datos sensibles, para monitoreo.
 
 **Datos personales** (Ley 25.326 de Protección de Datos Personales)
@@ -340,7 +342,7 @@ Muchos supervisores de obra son personas mayores que usan el celular casi solo p
 
 - **README.md**: el problema en 3 líneas, capturas, link a un video demo (lo grabo yo), diagrama de arquitectura, stack, **quickstart** (`docker compose up` más seed, y usuarios demo por rol), estructura del repo, cómo correr los tests, y una sección "Summary in English".
 - **docs/arquitectura.md**: diagramas en **Mermaid** (contexto, contenedores, diagrama entidad-relación y secuencia del flujo de certificación con n8n).
-- **docs/adr/**: un ADR por cada decisión importante (stack, PostgreSQL, JWT + refresh rotativo, lógica en backend y n8n como orquestador, multi-tenant por `organizationId`, almacenamiento en MinIO, generación de PDF).
+- **docs/adr/**: un ADR por cada decisión importante (stack, PostgreSQL, JWT + refresh rotativo, lógica en backend y n8n como orquestador, multi-tenant por `organizationId`, almacenamiento S3-compatible (RustFS), generación de PDF).
 - **docs/seguridad.md**: modelo de amenazas, controles y matriz de permisos.
 - **docs/api.md** + **OpenAPI** generado desde los esquemas Zod, con Swagger UI disponible solo en desarrollo.
 - **docs/n8n.md**: cada workflow documentado, cómo importarlo y qué credenciales configurar.
@@ -358,9 +360,9 @@ Muchos supervisores de obra son personas mayores que usan el celular casi solo p
 
 | Fase | Contenido | Listo cuando… |
 |---|---|---|
-| **0. Base** | Monorepo, TypeScript strict, lint, Docker Compose (Postgres, MinIO, n8n, Mailpit), validación de env, logger, CI, `CLAUDE.md`, README esqueleto, ADR-001 | `docker compose up` levanta todo y el CI pasa en verde |
+| **0. Base** | Monorepo, TypeScript strict, lint, Docker Compose (Postgres, S3-compatible/RustFS, n8n, Mailpit), validación de env, logger, CI, `CLAUDE.md`, README esqueleto, ADR-001, ADR-003 | `docker compose up` levanta todo y el CI pasa en verde |
 | **1. Auth y seguridad base** | Organization, User, roles, login, refresh rotativo, logout, invitaciones, recuperación de contraseña, sesiones activas, rate limiting, bloqueo, RBAC, aislamiento por organización, AuditLog, helmet, CORS, manejo de errores | Tests de auth, permisos y aislamiento pasando; `docs/seguridad.md` inicial |
-| **2. Personal y documentación** | Empleados, tipos de documento, carga segura a MinIO, revisión, vencimientos, requisitos por cliente, cálculo de habilitación y matriz | Un empleado pasa a habilitado o inhabilitado según sus documentos, con tests |
+| **2. Personal y documentación** | Empleados, tipos de documento, carga segura al storage S3, revisión, vencimientos, requisitos por cliente, cálculo de habilitación y matriz | Un empleado pasa a habilitado o inhabilitado según sus documentos, con tests |
 | **3. Clientes, órdenes y tarifas** | CRUD de clientes, órdenes de trabajo y tarifas con vigencia, feriados | Tarifas versionadas funcionando y testeadas |
 | **4. Partes diarios** | Carga mobile-first con el diseño para gente grande, borrador automático, validaciones, bloqueo de no habilitados, flujo de aprobación, reapertura auditada, guion de prueba de usabilidad | E2E de carga mobile y aprobación pasando; un parte normal se carga en 4 toques o menos |
 | **5. Certificaciones** | Generación transaccional, PDF y Excel, links firmados, página pública de aprobación | E2E de certificación aprobada por el cliente pasando |
@@ -381,7 +383,7 @@ Muchos supervisores de obra son personas mayores que usan el celular casi solo p
 - [ ] Archivos verificados por magic bytes, en bucket privado y servidos con URL prefirmada.
 - [ ] Sin secretos en el repo (gitleaks en verde) y `.env.example` completo.
 - [ ] Logs sin datos sensibles; AuditLog cubriendo las acciones de la sección 5.
-- [ ] Base de datos, MinIO y n8n sin exposición pública en `docker-compose.prod.yml`.
+- [ ] Base de datos, storage S3 y n8n sin exposición pública en `docker-compose.prod.yml`.
 - [ ] Backup y restore probados.
 
 **Facilidad de uso**
