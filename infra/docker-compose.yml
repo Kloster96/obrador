@@ -37,40 +37,54 @@ services:
       timeout: 5s
       retries: 5
 
-  minio:
-    image: ${MINIO_IMAGE:-quay.io/minio/minio:RELEASE.2025-04-22T22-12-26Z}
+  # S3-compatible object storage (RustFS). Pinned tag, never `latest`. See docs/adr/ADR-003.
+  # The image runs as uid/gid 10001; a named volume inherits the right ownership (no chown needed).
+  s3:
+    image: ${S3_IMAGE:-rustfs/rustfs:1.0.7}
     restart: unless-stopped
-    command: server /data --console-address ":9001"
     environment:
-      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:?set MINIO_ACCESS_KEY in .env}
-      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:?set MINIO_SECRET_KEY in .env}
+      RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY:?set S3_ACCESS_KEY in .env}
+      RUSTFS_SECRET_KEY: ${S3_SECRET_KEY:?set S3_SECRET_KEY in .env}
+      RUSTFS_ADDRESS: ':9000'
+      RUSTFS_CONSOLE_ADDRESS: ':9001'
+      RUSTFS_CONSOLE_ENABLE: 'true'
     ports:
       - '127.0.0.1:9000:9000' # S3 API
       - '127.0.0.1:9001:9001' # web console
     volumes:
-      - minio_data:/data
+      - s3_data:/data
     healthcheck:
-      test: ['CMD', 'mc', 'ready', 'local']
+      test: ['CMD-SHELL', 'curl -fsS http://127.0.0.1:9000/health || exit 1']
       interval: 10s
       timeout: 5s
       retries: 5
+      start_period: 10s
 
-  # One-shot job: creates the bucket and makes sure it stays private (no anonymous access).
-  minio-init:
-    image: ${MINIO_MC_IMAGE:-quay.io/minio/mc:RELEASE.2025-04-16T18-13-26Z}
+  # One-shot job: creates the bucket if missing and keeps it private. Idempotent (safe to re-run).
+  s3-init:
+    image: ${S3_INIT_IMAGE:-amazon/aws-cli:2.42.5}
     depends_on:
-      minio:
+      s3:
         condition: service_healthy
     environment:
-      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY}
-      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY}
-      MINIO_BUCKET: ${MINIO_BUCKET:?set MINIO_BUCKET in .env}
-    entrypoint: >
-      /bin/sh -c "
-      mc alias set local http://minio:9000 $${MINIO_ROOT_USER} $${MINIO_ROOT_PASSWORD} &&
-      mc mb --ignore-existing local/$${MINIO_BUCKET} &&
-      mc anonymous set none local/$${MINIO_BUCKET}
-      "
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY:?set S3_ACCESS_KEY in .env}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:?set S3_SECRET_KEY in .env}
+      AWS_DEFAULT_REGION: ${S3_REGION:-us-east-1}
+      AWS_EC2_METADATA_DISABLED: 'true'
+      S3_BUCKET: ${S3_BUCKET:?set S3_BUCKET in .env}
+    entrypoint: ['/bin/sh', '-c']
+    command:
+      - |
+        set -eu
+        EP=http://s3:9000
+        if aws --endpoint-url "$$EP" s3api head-bucket --bucket "$$S3_BUCKET" 2>/dev/null; then
+          echo "bucket $$S3_BUCKET already exists"
+        else
+          aws --endpoint-url "$$EP" s3api create-bucket --bucket "$$S3_BUCKET"
+          echo "bucket $$S3_BUCKET created"
+        fi
+        # New buckets have no policy/ACL, i.e. no anonymous access. Drop any public policy to be explicit.
+        aws --endpoint-url "$$EP" s3api delete-bucket-policy --bucket "$$S3_BUCKET" || true
     restart: 'no'
 
   n8n:
@@ -122,5 +136,5 @@ services:
 volumes:
   postgres_data:
   n8n_db_data:
-  minio_data:
+  s3_data:
   n8n_data:
