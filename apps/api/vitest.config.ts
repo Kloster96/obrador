@@ -4,7 +4,7 @@ import { deriveTestDatabaseUrl } from './test/support/test-db.js';
 const baseUrl = process.env.DATABASE_URL;
 
 // Fixed dummy secret for tests only (the real one comes from .env and is never used here).
-const TEST_LOGIN_THROTTLE_SECRET = 'test-login-throttle-secret-0123456789abcdef';
+const TEST_LOGIN_THROTTLE_SECRET = 'test-only-not-a-secret-login-throttle-0123456789';
 
 export default defineConfig({
   test: {

@@ -28,7 +28,7 @@ jobs:
     env:
       DATABASE_URL: postgresql://obrador:ci-only-password@localhost:5432/obrador_test
       # CI-only dummy (not a real secret): the API env schema requires it, tests override it.
-      LOGIN_THROTTLE_SECRET: ci-only-login-throttle-secret-0123456789
+      LOGIN_THROTTLE_SECRET: test-only-not-a-secret-login-throttle-0123456789
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
