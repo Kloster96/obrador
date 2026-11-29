@@ -34,3 +34,41 @@ Se actualiza al final de cada fase.
 5. **¿Cómo evitás subir secretos al repo?** `.env` ignorado, `.env.example` con placeholders, gitleaks en CI y logs con redacción.
 6. **¿Por qué el storage se usa por la API S3 y no con un SDK propio de un proveedor?** Porque S3 es el estándar de facto: RustFS, MinIO, AWS, Cloudflare R2 o Backblaze lo hablan. Con `@aws-sdk/client-s3`, `S3_ENDPOINT` y `forcePathStyle` el cambio de proveedor es solo configuración. Nos pasó de verdad: MinIO dejó de publicar imágenes y migramos sin tocar código de la app (ADR-003).
 7. **¿Por qué reemplazaron `gitleaks-action` por el CLI?** La acción fallaba en el primer push porque su rango de commits (`antes..después`) era inválido; ese "antes" era `0000…`. El CLI escanea todo el historial, no depende del evento y se fija por versión con checksum. Lección: verificar que un chequeo de seguridad realmente escanea, no solo que termine en verde.
+
+## Fase 1: Autenticación y seguridad base
+
+### Qué se hizo y por qué
+
+- **Prisma + PostgreSQL con migraciones versionadas**: el esquema (organizaciones, usuarios, tokens, auditoría) vive en el repo y se aplica igual en cualquier máquina.
+- **Login con JWT corto + refresh rotativo**: el access token dura 15 min y el refresh se rota en cada uso (ADR-004). Si alguien roba una sesión, dura poco y el reuso se detecta.
+- **Contraseñas con argon2id** y una política de largo (10 a 128 caracteres), sin reglas de composición.
+- **Bloqueo por intentos que no revela qué cuentas existen**: 5 fallos, 15 minutos, misma respuesta para emails reales e inventados.
+- **Roles y permisos** (ADMIN, HSE, SUPERVISOR, VIEWER) con una matriz tipada y un test que falla si una ruta queda sin protección.
+- **Multi-tenant lógico**: un cliente de Prisma que agrega `organizationId` a toda consulta (ADR-005). Así una contratista nunca ve datos de otra.
+- **Invitaciones y recuperación de contraseña por enlace de un solo uso**: nunca se manda una contraseña por mail.
+- **Auditoría**: quién hizo qué y cuándo, sin guardar secretos.
+- **Regla "siempre un ADMIN activo" a prueba de carreras**, con un candado de filas en la base (única excepción documentada del aislamiento).
+- **Script `create-admin`** para crear la primera organización y su primer ADMIN.
+- **Tests con base de datos real** (`obrador_test`): 266 tests y cobertura de la API de 95 % en sentencias.
+
+### Conceptos clave
+
+- **Hashing vs cifrado**: cifrar es reversible (con la clave recuperás el texto); hashear no. Una contraseña se **hashea**: ni nosotros podemos leerla. argon2id además es lento y consume memoria a propósito, para que probar millones de contraseñas salga caro.
+- **JWT vs sesión**: la sesión clásica guarda el estado en el servidor y se revoca al instante; el JWT lleva sus datos firmados y el servidor no recuerda nada, pero no se puede "anular" antes de que venza. Por eso es corto (15 min).
+- **Rotación de refresh y detección de reuso**: cada vez que se usa el refresh token se entrega uno nuevo y el viejo muere. Si el viejo vuelve a aparecer, alguien lo copió: se cierra toda la sesión.
+- **Período de gracia**: dos pestañas pueden refrescar a la vez con el mismo token. Aceptamos el segundo una vez durante 30 s para no echar al usuario legítimo; cuesta un uso extra para un ladrón, con un token que ni siquiera se puede renovar.
+- **IDOR** (referencia directa e insegura a un objeto): pedir `/users/123` y recibir los datos de alguien de otra organización solo porque adivinaste el id. Se evita filtrando **siempre** por organización y respondiendo 404 (no 403) para no confirmar que existe.
+- **Mass assignment**: mandar `role: "ADMIN"` en un formulario normal y que el servidor lo guarde. Se evita con esquemas estrictos (campos de más = error) y copiando campo por campo, nunca `req.body` directo a la base.
+- **Multi-tenancy**: varios clientes comparten el sistema; cada fila lleva su `organizationId`. Elegimos un solo esquema con aislamiento en el cliente de Prisma por su bajo costo operativo (con sus límites, ADR-005).
+- **HMAC**: una firma que solo se puede calcular con una clave secreta. La usamos para identificar un email en el contador de bloqueo sin guardar el email: sin la clave no se puede revertir.
+- **Race condition y bloqueo de filas**: dos pedidos simultáneos leen el mismo estado y deciden mal ("hay otro ADMIN") porque ninguno vio el cambio del otro. `SELECT ... FOR UPDATE` hace que el segundo espere al primero y vuelva a mirar.
+- **Tiempo constante y filtración por tiempo (timing leak)**: si "usuario no existe" responde más rápido que "contraseña mal", un atacante descubre qué emails existen midiendo. Por eso se corre un argon2 de relleno aunque el usuario no exista.
+- **Defensa en capas**: ninguna medida sola alcanza; la cookie `SameSite=Strict`, el header `X-Requested-With`, el rate limit y el bloqueo se suman.
+
+### Preguntas de entrevista
+
+1. **¿Por qué rotar el refresh token?** Porque un refresh robado sin rotación sirve 30 días sin que nadie lo note. Rotando, el token viejo queda inválido; si alguien lo reusa, el sistema lo detecta y revoca toda la sesión (ADR-004).
+2. **¿Por qué no guardar el JWT en `localStorage`?** Cualquier script inyectado (XSS) puede leer `localStorage`. El access token vive en memoria y el refresh en una cookie `httpOnly` que JavaScript no puede leer.
+3. **¿Cómo prevenís IDOR?** El código de negocio solo recibe un cliente de base que agrega `organizationId` a toda consulta, un test falla si otro archivo toca el cliente sin aislar, y un objeto de otra organización responde 404. Además hay chequeos de pertenencia (por ejemplo, las sesiones propias).
+4. **¿Qué es una race condition en la regla del último ADMIN y cómo la arreglaron?** Dos ADMIN que se desactivan a la vez: cada uno cuenta, ve que "queda otro" y ambos escriben, así que quedan cero. Se arregló con una transacción que bloquea con `SELECT ... FOR UPDATE` las filas de los ADMIN activos de esa organización, vuelve a contar y recién entonces escribe. Es la única consulta cruda del proyecto, con tres condiciones vigiladas por tests (ADR-005).
+5. **¿Por qué la misma respuesta para cuentas bloqueadas y emails que no existen?** Para que el bloqueo no sirva de oráculo: si respondiera distinto, un atacante podría listar qué emails están registrados. La clave del bloqueo es un HMAC del email, así que ni la base lo revela. El costo conocido es que alguien puede bloquear a propósito una cuenta cuyo email conozca; se mitiga con recuperación de contraseña habilitada y desbloqueo de un ADMIN.
