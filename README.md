@@ -36,7 +36,7 @@ docs/            ADRs, seguridad, reglas de negocio, guía de aprendizaje
 > Todavía no hay seed ni datos demo. Hoy se levanta la infraestructura y la API con `/health`.
 
 ```bash
-cp .env.example .env              # y reemplazá todos los "change-me"
+infra/scripts/generate-env.sh     # crea .env con secretos aleatorios (no pisa uno existente)
 npm install
 docker compose --env-file .env -f infra/docker-compose.yml up -d
 npm run dev -w @obrador/api       # API en http://localhost:4000/health
