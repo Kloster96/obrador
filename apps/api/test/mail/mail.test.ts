@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { createTransport } from 'nodemailer';
+import { describe, expect, it, vi } from 'vitest';
+import { createSmtpMailer } from '../../src/mail/smtp-mailer.js';
 import { createFakeMailer } from '../../src/mail/fake-mailer.js';
 import { buildInviteLink, buildResetLink } from '../../src/accounts/links.js';
 import {
@@ -66,5 +68,47 @@ describe('fake mailer', () => {
     expect(mailer.last()?.to).toBe('a@example.test');
     mailer.clear();
     expect(mailer.sent).toHaveLength(0);
+  });
+});
+
+describe('createSmtpMailer (injected JSON transport)', () => {
+  it('sends the escaped HTML and a link-only message: no password anywhere', async () => {
+    const transport = createTransport({ jsonTransport: true });
+    const sendMail = vi.spyOn(transport, 'sendMail');
+    const mailer = createSmtpMailer(
+      { host: 'unused', port: 1, from: 'Obrador <no-reply@obrador.local>' },
+      transport,
+    );
+    const link = 'http://localhost:5173/aceptar-invitacion?token=tok_123';
+
+    await mailer.send({
+      to: 'nuria@example.test',
+      ...buildInviteEmail({ firstName: '<b onclick=x>Nuria</b>', link, ttlHours: 72 }),
+    });
+
+    expect(sendMail).toHaveBeenCalledOnce();
+    const info = (await sendMail.mock.results[0]!.value) as { message: string };
+    const message = JSON.parse(info.message) as {
+      from: { address: string };
+      to: { address: string }[];
+      subject: string;
+      text: string;
+      html: string;
+    };
+    expect(message.from.address).toBe('no-reply@obrador.local');
+    expect(message.to[0]!.address).toBe('nuria@example.test');
+    expect(message.html).not.toContain('<b onclick');
+    expect(message.html).toContain('&lt;b onclick=x&gt;');
+    expect(message.text).toContain(link);
+    expect(JSON.stringify(message).toLowerCase()).not.toMatch(/password|contraseña:/);
+  });
+
+  it('propagates transport failures so callers can decide what to do', async () => {
+    const transport = createTransport({ jsonTransport: true });
+    vi.spyOn(transport, 'sendMail').mockRejectedValue(new Error('smtp down'));
+    const mailer = createSmtpMailer({ host: 'unused', port: 1, from: 'a@b.test' }, transport);
+    await expect(
+      mailer.send({ to: 'x@example.test', subject: 's', text: 't', html: 'h' }),
+    ).rejects.toThrow('smtp down');
   });
 });
