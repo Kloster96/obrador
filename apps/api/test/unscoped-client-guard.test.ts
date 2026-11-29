@@ -14,6 +14,7 @@ const ALLOWLIST = new Set([
   'db/client.ts', // defines the unscoped client
   'db/scoped-prisma.ts', // builds the scoped client from it
   'server.ts', // composition root: creates the client once and hands out scoped ones
+  'audit/audit-service.ts', // audit rows with a null organization (failed login, unknown email)
 ]);
 
 const FORBIDDEN_IMPORT = /from\s+['"][^'"]*(db\/client|generated\/prisma)[^'"]*['"]/;
