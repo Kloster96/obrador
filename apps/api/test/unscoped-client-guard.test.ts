@@ -19,6 +19,10 @@ const ALLOWLIST = new Set([
   'auth/login-throttle.ts', // failed-login counters keyed by HMAC(email): no organization, also for unknown emails
   'accounts/account-service.ts', // user-by-email and token-by-hash lookups before the organization is known (forgot/accept-invite/reset)
   'scripts/create-admin.ts', // bootstrap CLI: creates the first organization and ADMIN (no organization exists yet)
+  // DELIBERATE raw-query exception (ADR-005): locks the org's active ADMIN rows with SELECT ... FOR UPDATE
+  // inside an interactive transaction, which the scoped client refuses by design. Three conditions are
+  // enforced by test/accounts/last-admin-guard.test.ts. Do NOT add more queries to this module.
+  'accounts/last-admin-guard.ts',
   'audit/audit-service.ts', // audit rows with a null organization (failed login, unknown email)
 ]);
 

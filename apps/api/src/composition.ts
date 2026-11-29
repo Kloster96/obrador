@@ -1,5 +1,6 @@
 import type { Express, RequestHandler } from 'express';
 import type { Logger } from 'pino';
+import { createLastAdminGuard } from './accounts/last-admin-guard.js';
 import { createAccountService } from './accounts/account-service.js';
 import { createAccountRouter } from './accounts/routes.js';
 import type { Mailer } from './mail/mailer.js';
@@ -69,7 +70,14 @@ export function createApiModule({
     webBaseUrl,
     logger,
   });
-  const userAdmin = createUserAdminService({ audit, throttle, mailer, webBaseUrl, logger });
+  const userAdmin = createUserAdminService({
+    audit,
+    throttle,
+    lastAdminGuard: createLastAdminGuard(prisma),
+    mailer,
+    webBaseUrl,
+    logger,
+  });
   const sessions = createSessionService({ audit });
 
   return {

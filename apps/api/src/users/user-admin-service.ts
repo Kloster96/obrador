@@ -9,6 +9,7 @@ import {
   type UserListResponse,
 } from '@obrador/shared';
 import { buildInviteLink, buildResetLink } from '../accounts/links.js';
+import type { LastAdminGuard } from '../accounts/last-admin-guard.js';
 import { INVITE_TTL_MS, issueUserToken, revokeAllSessions } from '../accounts/user-tokens.js';
 import type { AuditService } from '../audit/audit-service.js';
 import type { ClientInfo } from '../auth/auth-service.js';
@@ -34,6 +35,8 @@ export interface AdminContext {
 export interface UserAdminDeps {
   audit: AuditService;
   throttle: LoginThrottle;
+  /** Race-proof "keep one active ADMIN" rule (the documented raw-query exception). */
+  lastAdminGuard: LastAdminGuard;
   mailer: Mailer;
   webBaseUrl: string;
   logger: Logger;
@@ -60,31 +63,13 @@ const isUniqueViolation = (err: unknown): boolean =>
   typeof err === 'object' && err !== null && (err as { code?: unknown }).code === 'P2002';
 
 export function createUserAdminService(deps: UserAdminDeps): UserAdminService {
-  const { audit, throttle, mailer, webBaseUrl, logger } = deps;
+  const { audit, throttle, lastAdminGuard, mailer, webBaseUrl, logger } = deps;
   const now = deps.now ?? (() => new Date());
 
   async function load({ db }: AdminContext, id: string) {
     const user = await db.user.findUnique({ where: { id } });
     if (!user) throw notFound('No encontramos al usuario.');
     return user;
-  }
-
-  /** The organization must always keep at least one active ADMIN. */
-  async function assertKeepsAnAdmin(
-    db: ScopedPrisma,
-    target: { id: string; role: string; isActive: boolean },
-  ) {
-    if (target.role !== 'ADMIN' || !target.isActive) return;
-    const others = await db.user.count({
-      where: { role: 'ADMIN', isActive: true, id: { not: target.id } },
-    });
-    if (others === 0) {
-      throw new AppError(
-        409,
-        'CONFLICT',
-        'No podés dejar a la organización sin un ADMIN activo. Primero designá a otra persona como ADMIN.',
-      );
-    }
   }
 
   const record = (
@@ -185,16 +170,21 @@ export function createUserAdminService(deps: UserAdminDeps): UserAdminService {
     async update(ctx, id, body) {
       const before = await load(ctx, id);
       const roleChanges = body.role !== undefined && body.role !== before.role;
-      if (roleChanges && body.role !== 'ADMIN') await assertKeepsAnAdmin(ctx.db, before);
+      const data = {
+        ...(body.firstName === undefined ? {} : { firstName: body.firstName }),
+        ...(body.lastName === undefined ? {} : { lastName: body.lastName }),
+        ...(body.role === undefined ? {} : { role: body.role }),
+      };
 
-      const updated = await ctx.db.user.update({
-        where: { id },
-        data: {
-          ...(body.firstName === undefined ? {} : { firstName: body.firstName }),
-          ...(body.lastName === undefined ? {} : { lastName: body.lastName }),
-          ...(body.role === undefined ? {} : { role: body.role }),
-        },
-      });
+      // Moving away from ADMIN can reduce the ADMIN count: lock, re-check and write atomically.
+      // Anything else (names, promotion, same role) cannot, so the plain scoped update is enough.
+      let updated;
+      if (body.role !== undefined && body.role !== 'ADMIN') {
+        await lastAdminGuard.run(ctx.actor.organizationId, id, (tx) => tx.updateTarget(data));
+        updated = await load(ctx, id);
+      } else {
+        updated = await ctx.db.user.update({ where: { id }, data });
+      }
 
       if (roleChanges) {
         await record(ctx, 'AUTH_ROLE_CHANGED', id, {
@@ -216,9 +206,10 @@ export function createUserAdminService(deps: UserAdminDeps): UserAdminService {
     async deactivate(ctx, id) {
       const user = await load(ctx, id);
       if (!user.isActive) return toUserDto(user);
-      await assertKeepsAnAdmin(ctx.db, user);
-
-      const updated = await ctx.db.user.update({ where: { id }, data: { isActive: false } });
+      await lastAdminGuard.run(ctx.actor.organizationId, id, (tx) =>
+        tx.updateTarget({ isActive: false }),
+      );
+      const updated = await load(ctx, id);
       const sessionsRevoked = await revokeAllSessions(ctx.db, id, now());
       await record(ctx, 'AUTH_USER_DEACTIVATED', id, {
         before: { isActive: true },
