@@ -27,6 +27,26 @@ describe('loadEnv', () => {
     expect(env.S3_FORCE_PATH_STYLE).toBe(true);
   });
 
+  it('applies defaults to the non-secret Phase 1 variables', () => {
+    const env = loadEnv(validEnv);
+
+    expect(env.WEB_ORIGIN).toBe('http://localhost:5173');
+    expect(env.WEB_BASE_URL).toBe('http://localhost:5173');
+    expect(env.SMTP_HOST).toBe('localhost');
+    expect(env.SMTP_PORT).toBe(1025);
+    expect(env.MAIL_FROM).toBe('Obrador <no-reply@obrador.local>');
+    expect(env.REQUEST_TIMEOUT_MS).toBe(30_000);
+  });
+
+  it('rejects a WEB_ORIGIN that is not an origin (path or trailing slash)', () => {
+    expect(() => loadEnv({ ...validEnv, WEB_ORIGIN: 'http://localhost:5173/app' })).toThrow(
+      EnvValidationError,
+    );
+    expect(loadEnv({ ...validEnv, WEB_ORIGIN: 'https://obrador.example.com' }).WEB_ORIGIN).toBe(
+      'https://obrador.example.com',
+    );
+  });
+
   it('parses S3_FORCE_PATH_STYLE=false', () => {
     expect(loadEnv({ ...validEnv, S3_FORCE_PATH_STYLE: 'false' }).S3_FORCE_PATH_STYLE).toBe(false);
   });

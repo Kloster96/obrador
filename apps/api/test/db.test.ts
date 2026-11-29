@@ -1,0 +1,46 @@
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import {
+  assertTestDatabaseUrl,
+  deriveTestDatabaseUrl,
+  disconnectTestPrisma,
+  getTestPrisma,
+  resetDatabase,
+} from './support/test-db.js';
+
+afterAll(disconnectTestPrisma);
+beforeEach(resetDatabase);
+
+describe('test database', () => {
+  it('derives the test URL by swapping only the database name', () => {
+    const url = deriveTestDatabaseUrl('postgresql://u:p@localhost:5434/obrador');
+    expect(url).toBe('postgresql://u:p@localhost:5434/obrador_test');
+  });
+
+  it('refuses any database that is not obrador_test', () => {
+    expect(() => assertTestDatabaseUrl('postgresql://u:p@localhost:5434/obrador')).toThrow(
+      /Refusing/,
+    );
+    expect(() => assertTestDatabaseUrl(undefined)).toThrow(/DATABASE_URL/);
+  });
+
+  it('runs against obrador_test with all migrations applied', async () => {
+    const db = getTestPrisma();
+    const rows = await db.$queryRaw<{ current_database: string }[]>`SELECT current_database()`;
+    expect(rows[0]?.current_database).toBe('obrador_test');
+
+    const tables = await db.$queryRaw<{ tablename: string }[]>`
+      SELECT tablename FROM pg_tables WHERE schemaname = 'public'`;
+    const names = tables.map((t) => t.tablename);
+    for (const table of ['Organization', 'User', 'RefreshToken', 'UserToken', 'AuditLog']) {
+      expect(names).toContain(table);
+    }
+  });
+
+  it('truncates all tables between tests', async () => {
+    const db = getTestPrisma();
+    await db.organization.create({ data: { legalName: 'Demo S.A.', taxId: '30-00000000-0' } });
+    expect(await db.organization.count()).toBe(1);
+    await resetDatabase();
+    expect(await db.organization.count()).toBe(0);
+  });
+});

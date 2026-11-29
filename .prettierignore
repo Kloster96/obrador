@@ -4,3 +4,5 @@ coverage
 package-lock.json
 .atl
 docs/PROMPT_OBRADOR.md
+
+apps/api/src/generated

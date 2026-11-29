@@ -4,10 +4,29 @@ import { z } from 'zod';
  * Environment contract of the API. Validated once at startup (fail fast).
  * JWT / n8n values are only validated for now; they are used in later phases.
  */
+const originSchema = z
+  .string()
+  .url()
+  .refine(
+    (value) => new URL(value).origin === value,
+    'must be an origin (scheme://host[:port], no path)',
+  );
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']),
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+
+  /** Browser origin allowed by CORS (the web app). */
+  WEB_ORIGIN: originSchema.default('http://localhost:5173'),
+  /** Base URL used to build links inside emails (invitations, password recovery). */
+  WEB_BASE_URL: originSchema.default('http://localhost:5173'),
+  /** Requests running longer than this are aborted with 503. */
+  REQUEST_TIMEOUT_MS: z.coerce.number().int().min(1000).max(300_000).default(30_000),
+
+  SMTP_HOST: z.string().min(1).default('localhost'),
+  SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(1025),
+  MAIL_FROM: z.string().min(3).default('Obrador <no-reply@obrador.local>'),
 
   DATABASE_URL: z
     .string()
