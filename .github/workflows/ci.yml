@@ -29,7 +29,7 @@ jobs:
       # Not used by tests yet (Phase 1+), kept so the pipeline already has a DB available.
       DATABASE_URL: postgresql://obrador:ci-only-password@localhost:5432/obrador_test
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
@@ -44,7 +44,7 @@ jobs:
   gitleaks:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       # The CLI scans the whole git history. The action builds a `before..after`
