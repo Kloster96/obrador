@@ -6,6 +6,8 @@ export interface RateLimitConfig {
 
 export interface AuthConfig {
   jwtAccessSecret: string;
+  /** HMAC key for the login throttle (LOGIN_THROTTLE_SECRET). */
+  loginThrottleSecret: string;
   /**
    * Secure flag of the refresh cookie. True in production (HTTPS). Local development over
    * http://localhost relies on it being false when NODE_ENV is not production.
@@ -38,11 +40,13 @@ export const DEFAULT_RATE_LIMITS: AuthConfig['rateLimits'] = {
 
 export function buildAuthConfig(options: {
   jwtAccessSecret: string;
+  loginThrottleSecret: string;
   nodeEnv: string;
   rateLimits?: Partial<AuthConfig['rateLimits']>;
 }): AuthConfig {
   return {
     jwtAccessSecret: options.jwtAccessSecret,
+    loginThrottleSecret: options.loginThrottleSecret,
     secureCookies: options.nodeEnv === 'production',
     rateLimits: { ...DEFAULT_RATE_LIMITS, ...options.rateLimits },
   };

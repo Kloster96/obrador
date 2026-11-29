@@ -11,6 +11,8 @@ import { getTestPrisma } from './test-db.js';
 import { TEST_PASSWORD, testHasher, type TestUser } from './auth-helpers.js';
 
 export const JWT_SECRET = 'test-access-secret-0123456789abcdef-xyz';
+/** Fixed dummy value injected by vitest.config.ts. */
+export const LOGIN_THROTTLE_SECRET = process.env.LOGIN_THROTTLE_SECRET as string;
 export const CSRF = { 'X-Requested-With': 'obrador' } as const;
 const HIGH_LIMIT = { windowMs: 60_000, limit: 10_000 };
 
@@ -37,6 +39,7 @@ export function buildTestEnv(options: TestAppOptions = {}): { app: Express; mail
     logger: createLogger('silent'),
     config: buildAuthConfig({
       jwtAccessSecret: JWT_SECRET,
+      loginThrottleSecret: LOGIN_THROTTLE_SECRET,
       nodeEnv: options.nodeEnv ?? 'test',
       rateLimits: {
         login: HIGH_LIMIT,

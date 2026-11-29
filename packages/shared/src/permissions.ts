@@ -21,6 +21,7 @@ export const PERMISSIONS = {
   'users.deactivate': [ADMIN],
   'users.recovery-link': [ADMIN],
   'users.revoke-sessions': [ADMIN],
+  'users.unlock': [ADMIN],
 } as const satisfies Record<string, readonly Role[]>;
 
 export type Permission = keyof typeof PERMISSIONS;

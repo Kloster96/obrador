@@ -21,7 +21,11 @@ function main(): void {
   const prisma = createPrismaClient(env.DATABASE_URL);
   const api = createApiModule({
     prisma,
-    config: buildAuthConfig({ jwtAccessSecret: env.JWT_ACCESS_SECRET, nodeEnv: env.NODE_ENV }),
+    config: buildAuthConfig({
+      jwtAccessSecret: env.JWT_ACCESS_SECRET,
+      loginThrottleSecret: env.LOGIN_THROTTLE_SECRET,
+      nodeEnv: env.NODE_ENV,
+    }),
     hasher: createPasswordHasher(hashProfileFor(env.NODE_ENV)),
     mailer: createSmtpMailer({ host: env.SMTP_HOST, port: env.SMTP_PORT, from: env.MAIL_FROM }),
     webBaseUrl: env.WEB_BASE_URL,

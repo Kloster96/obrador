@@ -5,7 +5,7 @@ import type { PrismaClient } from '../db/client.js';
 import type { ScopedPrisma } from '../db/scoped-prisma.js';
 import { AppError } from '../http/errors.js';
 import { ACCESS_TOKEN_TTL_SECONDS, signAccessToken } from './jwt.js';
-import { evaluateFailure, isLocked } from './lockout.js';
+import type { LoginThrottle } from './login-throttle.js';
 import type { PasswordHasher } from './password-hasher.js';
 import { validatePassword } from './password-policy.js';
 import { REFRESH_TOKEN_TTL_MS, isIdleExpired } from './session-policy.js';
@@ -37,6 +37,7 @@ export interface AuthServiceDeps {
   scopeFor: (organizationId: string) => ScopedPrisma;
   audit: AuditService;
   hasher: PasswordHasher;
+  throttle: LoginThrottle;
   jwtAccessSecret: string;
   now?: () => Date;
 }
@@ -63,7 +64,7 @@ const invalidSession = (message = 'La sesión no es válida. Iniciá sesión de 
 const truncate = (value: string | null): string | null => (value ? value.slice(0, 255) : null);
 
 export function createAuthService(deps: AuthServiceDeps): AuthService {
-  const { prisma, scopeFor, audit, hasher, jwtAccessSecret } = deps;
+  const { prisma, scopeFor, audit, hasher, throttle, jwtAccessSecret } = deps;
   const now = deps.now ?? (() => new Date());
 
   const toAuthUser = (user: {
@@ -136,69 +137,70 @@ export function createAuthService(deps: AuthServiceDeps): AuthService {
     });
   }
 
+  /**
+   * Counts a failed attempt for the (normalized) email, whether or not it belongs to a user, so
+   * the response sequence is identical for both. The 5th failure still answers 401; from then on
+   * every attempt answers 423 until the lock expires.
+   */
   async function registerFailedAttempt(
-    db: ScopedPrisma,
-    user: { id: string; organizationId: string; email: string },
+    org: { organizationId: string | null; entityId: string },
+    email: string,
     client: ClientInfo,
   ) {
-    // Atomic increment: parallel guesses cannot skip the threshold.
-    const updated = await db.user.update({
-      where: { id: user.id },
-      data: { failedLoginAttempts: { increment: 1 } },
+    const result = await throttle.registerFailure(email);
+    if (!result.locked) return;
+    await audit.record({
+      organizationId: org.organizationId,
+      action: 'AUTH_ACCOUNT_LOCKED',
+      entityType: 'User',
+      entityId: org.entityId,
+      after: { email, lockedUntil: result.lockedUntil },
+      ...client,
     });
-    const state = evaluateFailure(updated.failedLoginAttempts, now());
-    if (state.lockedUntil) {
-      await db.user.update({ where: { id: user.id }, data: state });
-      await audit.record({
-        organizationId: user.organizationId,
-        actorUserId: user.id,
-        action: 'AUTH_ACCOUNT_LOCKED',
-        entityType: 'User',
-        entityId: user.id,
-        after: { lockedUntil: state.lockedUntil },
-        ...client,
-      });
-    }
   }
 
   return {
     async login(email, password, client) {
       const found = await prisma.user.findUnique({ where: { email } });
+      const subject = found
+        ? { organizationId: found.organizationId, entityId: found.id }
+        : { organizationId: null, entityId: 'unknown' };
 
-      if (!found) {
+      // Same answer for every email while locked (existing or not, right password or not).
+      if (await throttle.isLocked(email)) {
+        await hasher.verifyDummy(password); // keeps the cost of this path like the others
+        await auditLoginFailure(subject.organizationId, subject.entityId, email, 'locked', client);
+        throw new AppError(
+          423,
+          'ACCOUNT_LOCKED',
+          'Demasiados intentos fallidos. Probá de nuevo en 15 minutos o recuperá tu contraseña.',
+        );
+      }
+
+      if (!found || !found.isActive || !found.passwordHash) {
         await hasher.verifyDummy(password); // same cost as a real check: timing reveals nothing
-        await auditLoginFailure(null, 'unknown', email, 'unknown_email', client);
+        const reason = !found ? 'unknown_email' : found.isActive ? 'no_password' : 'inactive';
+        await auditLoginFailure(subject.organizationId, subject.entityId, email, reason, client);
+        await registerFailedAttempt(subject, email, client);
         throw invalidCredentials();
       }
 
       const db = scopeFor(found.organizationId);
 
-      if (isLocked(found.lockedUntil, now())) {
-        await auditLoginFailure(found.organizationId, found.id, email, 'locked', client);
-        throw new AppError(
-          423,
-          'ACCOUNT_LOCKED',
-          'La cuenta está bloqueada temporalmente por demasiados intentos. Probá de nuevo en unos minutos.',
-        );
-      }
-
-      if (!found.isActive || !found.passwordHash) {
-        await hasher.verifyDummy(password);
-        const reason = found.isActive ? 'no_password' : 'inactive';
-        await auditLoginFailure(found.organizationId, found.id, email, reason, client);
-        throw invalidCredentials();
-      }
-
       if (!(await hasher.verify(found.passwordHash, password))) {
-        await auditLoginFailure(found.organizationId, found.id, email, 'wrong_password', client);
-        await registerFailedAttempt(db, found, client);
+        await auditLoginFailure(
+          subject.organizationId,
+          subject.entityId,
+          email,
+          'wrong_password',
+          client,
+        );
+        await registerFailedAttempt(subject, email, client);
         throw invalidCredentials();
       }
 
-      await db.user.update({
-        where: { id: found.id },
-        data: { failedLoginAttempts: 0, lockedUntil: null, lastLoginAt: now() },
-      });
+      await throttle.clear(email);
+      await db.user.update({ where: { id: found.id }, data: { lastLoginAt: now() } });
 
       const user = toAuthUser(found);
       const familyId = randomUUID();
@@ -318,12 +320,9 @@ export function createAuthService(deps: AuthServiceDeps): AuthService {
 
       await db.user.update({
         where: { id: user.id },
-        data: {
-          passwordHash: await hasher.hash(newPassword),
-          failedLoginAttempts: 0,
-          lockedUntil: null,
-        },
+        data: { passwordHash: await hasher.hash(newPassword) },
       });
+      await throttle.clear(user.email);
       // A password change ends EVERY session, including the current one.
       await db.refreshToken.updateMany({
         where: { userId: user.id, revokedAt: null },

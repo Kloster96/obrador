@@ -19,7 +19,7 @@ describe('lockout rules', () => {
   it('keeps counting below the threshold without locking', () => {
     for (let attempts = 1; attempts < MAX_FAILED_ATTEMPTS; attempts++) {
       expect(evaluateFailure(attempts, NOW)).toEqual({
-        failedLoginAttempts: attempts,
+        failedAttempts: attempts,
         lockedUntil: null,
       });
     }
@@ -29,7 +29,7 @@ describe('lockout rules', () => {
     expect(MAX_FAILED_ATTEMPTS).toBe(5);
     expect(LOCKOUT_MINUTES).toBe(15);
     expect(evaluateFailure(5, NOW)).toEqual({
-      failedLoginAttempts: 0,
+      failedAttempts: 0,
       lockedUntil: new Date('2026-11-29T12:15:00.000Z'),
     });
   });

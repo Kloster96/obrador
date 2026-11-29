@@ -12,6 +12,7 @@ import { buildInviteLink, buildResetLink } from '../accounts/links.js';
 import { INVITE_TTL_MS, issueUserToken, revokeAllSessions } from '../accounts/user-tokens.js';
 import type { AuditService } from '../audit/audit-service.js';
 import type { ClientInfo } from '../auth/auth-service.js';
+import type { LoginThrottle } from '../auth/login-throttle.js';
 import type { ScopedPrisma } from '../db/scoped-prisma.js';
 import { AppError, notFound } from '../http/errors.js';
 import type { Mailer } from '../mail/mailer.js';
@@ -32,6 +33,7 @@ export interface AdminContext {
 
 export interface UserAdminDeps {
   audit: AuditService;
+  throttle: LoginThrottle;
   mailer: Mailer;
   webBaseUrl: string;
   logger: Logger;
@@ -50,13 +52,15 @@ export interface UserAdminService {
   activate(ctx: AdminContext, id: string): Promise<UserDto>;
   recoveryLink(ctx: AdminContext, id: string): Promise<{ link: string; expiresAt: string }>;
   revokeSessions(ctx: AdminContext, id: string): Promise<{ revoked: number }>;
+  /** Clears the failed-login lock of the user's email. */
+  unlock(ctx: AdminContext, id: string): Promise<void>;
 }
 
 const isUniqueViolation = (err: unknown): boolean =>
   typeof err === 'object' && err !== null && (err as { code?: unknown }).code === 'P2002';
 
 export function createUserAdminService(deps: UserAdminDeps): UserAdminService {
-  const { audit, mailer, webBaseUrl, logger } = deps;
+  const { audit, throttle, mailer, webBaseUrl, logger } = deps;
   const now = deps.now ?? (() => new Date());
 
   async function load({ db }: AdminContext, id: string) {
@@ -229,8 +233,9 @@ export function createUserAdminService(deps: UserAdminDeps): UserAdminService {
 
       const updated = await ctx.db.user.update({
         where: { id },
-        data: { isActive: true, failedLoginAttempts: 0, lockedUntil: null },
+        data: { isActive: true },
       });
+      await throttle.clear(updated.email);
       await record(ctx, 'AUTH_USER_ACTIVATED', id, {
         before: { isActive: false },
         after: { isActive: true },
@@ -266,6 +271,12 @@ export function createUserAdminService(deps: UserAdminDeps): UserAdminService {
       const revoked = await revokeAllSessions(ctx.db, id, now());
       await record(ctx, 'AUTH_SESSIONS_REVOKED', id, { after: { sessionsRevoked: revoked } });
       return { revoked };
+    },
+
+    async unlock(ctx, id) {
+      const user = await load(ctx, id); // scoped lookup: another organization's user is a 404
+      await throttle.clear(user.email);
+      await record(ctx, 'AUTH_ACCOUNT_UNLOCKED', id);
     },
   };
 }

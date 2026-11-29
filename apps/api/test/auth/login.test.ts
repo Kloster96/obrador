@@ -1,7 +1,6 @@
 import jwt from 'jsonwebtoken';
 import request from 'supertest';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import { LOCKOUT_MINUTES } from '../../src/auth/lockout.js';
 import { createTestUser } from '../support/auth-helpers.js';
 import { buildTestApp, cookieValue, loginAs } from '../support/api.js';
 import { disconnectTestPrisma, getTestPrisma, resetDatabase } from '../support/test-db.js';
@@ -121,69 +120,5 @@ describe('POST /api/auth/login', () => {
       expect(res.status).toBe(400);
       expect(res.body.error.code).toBe('VALIDATION_ERROR');
     }
-  });
-
-  describe('lockout', () => {
-    it('locks after 5 consecutive failures, even for the right password', async () => {
-      const app = buildTestApp();
-      const user = await createTestUser(db, { label: 'ana' });
-      for (let i = 0; i < 5; i++) {
-        expect((await loginAs(app, user, 'wrong password here')).status).toBe(401);
-      }
-
-      const locked = await loginAs(app, user); // correct password
-      expect(locked.status).toBe(423);
-      expect(locked.body.error.code).toBe('ACCOUNT_LOCKED');
-
-      const row = await db.user.findUniqueOrThrow({ where: { id: user.id } });
-      const minutes = ((row.lockedUntil?.getTime() ?? 0) - Date.now()) / 60_000;
-      expect(minutes).toBeGreaterThan(LOCKOUT_MINUTES - 1);
-      expect(minutes).toBeLessThanOrEqual(LOCKOUT_MINUTES);
-
-      const actions = (await db.auditLog.findMany({ orderBy: { createdAt: 'asc' } })).map(
-        (r) => r.action,
-      );
-      expect(actions.filter((a) => a === 'AUTH_ACCOUNT_LOCKED')).toHaveLength(1);
-    });
-
-    it('does not lock after 4 failures and resets the counter on success', async () => {
-      const app = buildTestApp();
-      const user = await createTestUser(db, { label: 'ana' });
-      for (let i = 0; i < 4; i++) await loginAs(app, user, 'wrong password here');
-      expect((await loginAs(app, user)).status).toBe(200);
-      expect(
-        (await db.user.findUniqueOrThrow({ where: { id: user.id } })).failedLoginAttempts,
-      ).toBe(0);
-
-      // The counter restarted: 4 more failures still do not lock.
-      for (let i = 0; i < 4; i++) await loginAs(app, user, 'wrong password here');
-      expect((await loginAs(app, user)).status).toBe(200);
-    });
-
-    it('unlocks once the lock window has passed', async () => {
-      const app = buildTestApp();
-      const user = await createTestUser(db, { label: 'ana' });
-      for (let i = 0; i < 5; i++) await loginAs(app, user, 'wrong password here');
-      expect((await loginAs(app, user)).status).toBe(423);
-
-      await db.user.update({
-        where: { id: user.id },
-        data: { lockedUntil: new Date(Date.now() - 1000) },
-      });
-      expect((await loginAs(app, user)).status).toBe(200);
-      const row = await db.user.findUniqueOrThrow({ where: { id: user.id } });
-      expect(row).toMatchObject({ lockedUntil: null, failedLoginAttempts: 0 });
-    });
-
-    it('gives a fresh set of 5 attempts after the lock expires', async () => {
-      const app = buildTestApp();
-      const user = await createTestUser(db, { label: 'ana' });
-      for (let i = 0; i < 5; i++) await loginAs(app, user, 'wrong password here');
-      await db.user.update({
-        where: { id: user.id },
-        data: { lockedUntil: new Date(Date.now() - 1000) },
-      });
-      expect((await loginAs(app, user, 'wrong password here')).status).toBe(401); // not 423
-    });
   });
 });

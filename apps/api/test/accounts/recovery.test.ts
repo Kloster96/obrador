@@ -1,8 +1,10 @@
 import request from 'supertest';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { throttleKey } from '../../src/auth/login-throttle.js';
 import { hashToken } from '../../src/auth/tokens.js';
 import { createTestUser, TEST_PASSWORD } from '../support/auth-helpers.js';
 import {
+  LOGIN_THROTTLE_SECRET,
   TEST_WEB_BASE_URL,
   buildTestEnv,
   loginAs,
@@ -131,9 +133,12 @@ describe('POST /api/auth/reset-password', () => {
     const { app, user, token } = await requested();
     const s1 = await signIn(app, user);
     await signIn(app, user);
-    await db.user.update({
-      where: { id: user.id },
-      data: { failedLoginAttempts: 4, lockedUntil: new Date(Date.now() + 600_000) },
+    await db.loginThrottle.create({
+      data: {
+        keyHash: throttleKey(LOGIN_THROTTLE_SECRET, user.email),
+        failedAttempts: 4,
+        lockedUntil: new Date(Date.now() + 600_000),
+      },
     });
 
     const res = await request(app)
@@ -143,9 +148,7 @@ describe('POST /api/auth/reset-password', () => {
 
     expect(await db.refreshToken.count({ where: { userId: user.id, revokedAt: null } })).toBe(0);
     expect((await refreshWith(app, s1.refreshToken)).status).toBe(401);
-    const row = await db.user.findUniqueOrThrow({ where: { id: user.id } });
-    expect(row.failedLoginAttempts).toBe(0);
-    expect(row.lockedUntil).toBeNull();
+    expect(await db.loginThrottle.count()).toBe(0);
     expect((await loginAs(app, user, TEST_PASSWORD)).status).toBe(401);
     expect((await loginAs(app, user, NEW_PASSWORD)).status).toBe(200);
 

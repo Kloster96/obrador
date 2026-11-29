@@ -13,6 +13,7 @@ const validEnv: NodeJS.ProcessEnv = {
   N8N_WEBHOOK_HMAC_SECRET: 'x'.repeat(32),
   JWT_ACCESS_SECRET: 'a'.repeat(32),
   JWT_REFRESH_SECRET: 'b'.repeat(32),
+  LOGIN_THROTTLE_SECRET: 'c'.repeat(32),
 };
 
 describe('loadEnv', () => {
@@ -74,6 +75,7 @@ describe('loadEnv', () => {
       expect(message).toContain('DATABASE_URL: missing');
       expect(message).toContain('JWT_ACCESS_SECRET: missing');
       expect(message).toContain('N8N_WEBHOOK_HMAC_SECRET: missing');
+      expect(message).toContain('LOGIN_THROTTLE_SECRET: missing');
     }
   });
 
@@ -85,6 +87,22 @@ describe('loadEnv', () => {
     } catch (err) {
       const message = (err as Error).message;
       expect(message).toContain('JWT_ACCESS_SECRET');
+      expect(message).not.toContain(shortSecret);
+    }
+  });
+
+  it('requires LOGIN_THROTTLE_SECRET (min 32 chars, no default) without echoing it', () => {
+    const withoutSecret = { ...validEnv };
+    delete withoutSecret.LOGIN_THROTTLE_SECRET;
+    expect(() => loadEnv(withoutSecret)).toThrow(/LOGIN_THROTTLE_SECRET: missing/);
+
+    const shortSecret = 'short-throttle-secret';
+    try {
+      loadEnv({ ...validEnv, LOGIN_THROTTLE_SECRET: shortSecret });
+      expect.unreachable('should have thrown');
+    } catch (err) {
+      const message = (err as Error).message;
+      expect(message).toContain('LOGIN_THROTTLE_SECRET');
       expect(message).not.toContain(shortSecret);
     }
   });

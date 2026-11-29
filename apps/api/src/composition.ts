@@ -10,6 +10,7 @@ import { createAuditService, type AuditService } from './audit/audit-service.js'
 import type { AuthConfig } from './auth/auth-config.js';
 import { createAuthService } from './auth/auth-service.js';
 import { createRequireAuth } from './auth/guards.js';
+import { createLoginThrottle } from './auth/login-throttle.js';
 import type { PasswordHasher } from './auth/password-hasher.js';
 import { createAuthRouter } from './auth/routes.js';
 import type { PrismaClient } from './db/client.js';
@@ -47,12 +48,14 @@ export function createApiModule({
 }: ApiModuleDeps): ApiModule {
   const scopeFor = (organizationId: string) => scopedPrisma(prisma, organizationId);
   const audit = createAuditService(prisma);
+  const throttle = createLoginThrottle({ prisma, secret: config.loginThrottleSecret });
   const requireAuth = createRequireAuth({ jwtAccessSecret: config.jwtAccessSecret, scopeFor });
   const authService = createAuthService({
     prisma,
     scopeFor,
     audit,
     hasher,
+    throttle,
     jwtAccessSecret: config.jwtAccessSecret,
   });
   const accountService = createAccountService({
@@ -60,11 +63,12 @@ export function createApiModule({
     scopeFor,
     audit,
     hasher,
+    throttle,
     mailer,
     webBaseUrl,
     logger,
   });
-  const userAdmin = createUserAdminService({ audit, mailer, webBaseUrl, logger });
+  const userAdmin = createUserAdminService({ audit, throttle, mailer, webBaseUrl, logger });
   const sessions = createSessionService({ audit });
 
   return {

@@ -155,5 +155,16 @@ export function createUsersRouter({ users, sessions, requireAuth }: UsersRouterD
     },
   );
 
+  router.post(
+    '/api/users/:id/unlock',
+    requireAuth,
+    requirePermission('users.unlock'),
+    validate({ params: idParamsSchema }),
+    async (req, res) => {
+      await users.unlock(adminCtx(req), idOf(req));
+      res.status(204).end();
+    },
+  );
+
   return router;
 }

@@ -48,6 +48,9 @@ const envSchema = z.object({
 
   JWT_ACCESS_SECRET: z.string().min(32, 'must be at least 32 characters'),
   JWT_REFRESH_SECRET: z.string().min(32, 'must be at least 32 characters'),
+
+  /** Key of the HMAC that identifies an email in the login throttle table. Required, no default. */
+  LOGIN_THROTTLE_SECRET: z.string().min(32, 'must be at least 32 characters'),
 });
 
 export type Env = z.infer<typeof envSchema>;

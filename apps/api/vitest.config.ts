@@ -3,6 +3,9 @@ import { deriveTestDatabaseUrl } from './test/support/test-db.js';
 
 const baseUrl = process.env.DATABASE_URL;
 
+// Fixed dummy secret for tests only (the real one comes from .env and is never used here).
+const TEST_LOGIN_THROTTLE_SECRET = 'test-login-throttle-secret-0123456789abcdef';
+
 export default defineConfig({
   test: {
     include: ['test/**/*.test.ts'],
@@ -16,8 +19,10 @@ export default defineConfig({
       reporter: ['text', 'text-summary'],
     },
     // Workers always see the test database, never the dev one.
-    env: baseUrl
-      ? { DATABASE_URL: deriveTestDatabaseUrl(baseUrl), NODE_ENV: 'test' }
-      : { NODE_ENV: 'test' },
+    env: {
+      ...(baseUrl ? { DATABASE_URL: deriveTestDatabaseUrl(baseUrl) } : {}),
+      NODE_ENV: 'test',
+      LOGIN_THROTTLE_SECRET: TEST_LOGIN_THROTTLE_SECRET,
+    },
   },
 });

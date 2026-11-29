@@ -1,6 +1,7 @@
 import type { Logger } from 'pino';
 import type { AuditService } from '../audit/audit-service.js';
 import type { ClientInfo } from '../auth/auth-service.js';
+import type { LoginThrottle } from '../auth/login-throttle.js';
 import type { PasswordHasher } from '../auth/password-hasher.js';
 import { validatePassword } from '../auth/password-policy.js';
 import { generateToken, hashToken } from '../auth/tokens.js';
@@ -30,6 +31,7 @@ export interface AccountServiceDeps {
   scopeFor: (organizationId: string) => ScopedPrisma;
   audit: AuditService;
   hasher: PasswordHasher;
+  throttle: LoginThrottle;
   mailer: Mailer;
   webBaseUrl: string;
   logger: Logger;
@@ -52,7 +54,7 @@ const invalidToken = () =>
   );
 
 export function createAccountService(deps: AccountServiceDeps): AccountService {
-  const { prisma, scopeFor, audit, hasher, mailer, webBaseUrl, logger } = deps;
+  const { prisma, scopeFor, audit, hasher, throttle, mailer, webBaseUrl, logger } = deps;
   const now = deps.now ?? (() => new Date());
 
   /** Finds a usable (existing, unused, unexpired) token of the type whose user can still log in. */
@@ -157,8 +159,10 @@ export function createAccountService(deps: AccountServiceDeps): AccountService {
       await claim(db, token.id);
       await db.user.update({
         where: { id: user.id },
-        data: { passwordHash, failedLoginAttempts: 0, lockedUntil: null },
+        data: { passwordHash },
       });
+      // Recovery must work for a locked account: finishing a reset lets the user in right away.
+      await throttle.clear(user.email);
       // A reset ends EVERY session of the account.
       await revokeAllSessions(db, user.id, now());
       await audit.record({
