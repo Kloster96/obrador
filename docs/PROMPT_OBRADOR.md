@@ -2,6 +2,8 @@
 
 > **Nota (2026-11-28):** durante la Fase 0 cambió la elección de almacenamiento: MinIO dejó de publicar imágenes comunitarias y se reemplazó por RustFS (compatible con S3). Las variables pasaron a ser `S3_*`. Detalle en [ADR-003](adr/ADR-003-s3-compatible-storage-rustfs.md).
 
+> **Nota (2026-11-29):** al planificar la Fase 1 se ajustó el alcance. (1) El **PIN de desbloqueo** pasa de la sección 5 a la **Fase 4**, junto con la pantalla del celular del supervisor, porque depende del dispositivo. (2) **`ApiKey` y el rol `SERVICE`** pasan a la **Fase 6**, porque solo los usa n8n. (3) Se agrega a la Fase 1 un script **`create-admin`** que crea la organización y el primer ADMIN y entrega un link de invitación, porque sin registro público alguien tiene que crear la primera cuenta.
+
 > Prompt inicial para Claude Code. Leelo completo antes de escribir código.
 > Trabajá **por fases**, en el orden indicado, y **frená al final de cada fase** para que yo revise y apruebe antes de seguir.
 
@@ -120,7 +122,7 @@ Proponé el `schema.prisma` completo a partir de esto. Podés ajustarlo, pero ju
 - **Organization**: razón social, CUIT, zona horaria (por defecto `America/Argentina/Buenos_Aires`).
 - **User**: email, passwordHash, nombre, rol (`ADMIN`, `HSE`, `SUPERVISOR`, `VIEWER`), activo, intentos fallidos, bloqueado hasta, último login.
 - **RefreshToken**: hash del token, userId, expiración, revocado, reemplazado por (para detectar reutilización).
-- **ApiKey**: hash, nombre, rol `SERVICE`, scopes, último uso.
+- **ApiKey** (se crea en la **Fase 6**): hash, nombre, rol `SERVICE`, scopes, último uso.
 - **Employee**: legajo, nombre, apellido, DNI, CUIL, categoría (ej.: oficial, medio oficial, ayudante, soldador calificado), puesto, fecha de ingreso, activo, supervisor asignado.
 - **DocumentType**: nombre (ART, seguro de vida, apto médico, curso de trabajo en altura, inducción de planta…), alcance (`EMPLOYEE` o `COMPANY`), vigencia por defecto en días, si requiere revisión.
 - **EmployeeDocument** / **CompanyDocument**: tipo, archivo (key en el bucket S3, mimetype, tamaño, hash SHA-256), fecha de emisión, fecha de vencimiento, estado (`PENDING_REVIEW`, `APPROVED`, `REJECTED`, `EXPIRED`), revisado por, motivo de rechazo.
@@ -185,7 +187,7 @@ Tomá como referencia **OWASP Top 10** y **OWASP ASVS nivel 1**. Documentá todo
 - **Sin registro público**: solo un ADMIN crea usuarios. El nuevo usuario recibe un **link de invitación** (token aleatorio hasheado, vence en 72 h, de un solo uso) para elegir su contraseña. Nunca se envían contraseñas por email.
 - **"Olvidé mi contraseña"**: link de recuperación por email (token hasheado, vence en 30 min, de un solo uso), con mensaje genérico aunque el email no exista. Además, un ADMIN puede **generar un link de recuperación** para entregarlo en persona o por WhatsApp a quien no usa el email.
 - Al cambiar o recuperar la contraseña se revocan todas las sesiones abiertas.
-- **PIN de desbloqueo**: guardado hasheado en el servidor y asociado a un dispositivo. Después de 5 intentos fallidos, se borra el PIN de ese dispositivo y se pide la contraseña.
+- **PIN de desbloqueo** (se implementa en la **Fase 4**): guardado hasheado en el servidor y asociado a un dispositivo. Después de 5 intentos fallidos, se borra el PIN de ese dispositivo y se pide la contraseña.
 - **Sesiones activas**: cada usuario ve sus dispositivos conectados y puede cerrarlos. Un ADMIN puede **cerrar todas las sesiones de un usuario** (por ejemplo, si un supervisor pierde el celular) y **desactivar** cuentas. Una cuenta desactivada no puede refrescar su token.
 - En PC, la sesión de ADMIN y HSE expira tras 8 h de inactividad (pueden ser computadoras compartidas). En el celular del supervisor, la sesión es larga, como se explica en la sección 7.
 
@@ -221,7 +223,7 @@ Tomá como referencia **OWASP Top 10** y **OWASP ASVS nivel 1**. Documentá todo
 - Webhooks firmados con **HMAC-SHA256** y verificación de timestamp (rechazar eventos con más de 5 minutos de antigüedad).
 - Idempotencia mediante `eventId`.
 - n8n con autenticación activada, **no expuesto públicamente** en desarrollo, con `N8N_ENCRYPTION_KEY` definida para cifrar sus credenciales.
-- La API key de servicio tiene permisos mínimos.
+- La API key de servicio tiene permisos mínimos (se implementa en la **Fase 6**).
 
 **Headers, transporte y configuración**
 - `helmet` con CSP razonable, CORS limitado al origen del frontend y HTTPS en producción (reverse proxy con Caddy).
@@ -361,12 +363,12 @@ Muchos supervisores de obra son personas mayores que usan el celular casi solo p
 | Fase | Contenido | Listo cuando… |
 |---|---|---|
 | **0. Base** | Monorepo, TypeScript strict, lint, Docker Compose (Postgres, S3-compatible/RustFS, n8n, Mailpit), validación de env, logger, CI, `CLAUDE.md`, README esqueleto, ADR-001, ADR-003 | `docker compose up` levanta todo y el CI pasa en verde |
-| **1. Auth y seguridad base** | Organization, User, roles, login, refresh rotativo, logout, invitaciones, recuperación de contraseña, sesiones activas, rate limiting, bloqueo, RBAC, aislamiento por organización, AuditLog, helmet, CORS, manejo de errores | Tests de auth, permisos y aislamiento pasando; `docs/seguridad.md` inicial |
+| **1. Auth y seguridad base** | Organization, User, roles, login, refresh rotativo, logout, invitaciones, recuperación de contraseña, sesiones activas, rate limiting, bloqueo, RBAC, aislamiento por organización, AuditLog, helmet, CORS, manejo de errores, script `create-admin` (organización y primer ADMIN con link de invitación). _Sin PIN ni ApiKey: pasan a las Fases 4 y 6._ | Tests de auth, permisos y aislamiento pasando; `docs/seguridad.md` inicial |
 | **2. Personal y documentación** | Empleados, tipos de documento, carga segura al storage S3, revisión, vencimientos, requisitos por cliente, cálculo de habilitación y matriz | Un empleado pasa a habilitado o inhabilitado según sus documentos, con tests |
 | **3. Clientes, órdenes y tarifas** | CRUD de clientes, órdenes de trabajo y tarifas con vigencia, feriados | Tarifas versionadas funcionando y testeadas |
-| **4. Partes diarios** | Carga mobile-first con el diseño para gente grande, borrador automático, validaciones, bloqueo de no habilitados, flujo de aprobación, reapertura auditada, guion de prueba de usabilidad | E2E de carga mobile y aprobación pasando; un parte normal se carga en 4 toques o menos |
+| **4. Partes diarios** | Carga mobile-first con el diseño para gente grande, borrador automático, validaciones, bloqueo de no habilitados, flujo de aprobación, reapertura auditada, **PIN de desbloqueo por dispositivo**, guion de prueba de usabilidad | E2E de carga mobile y aprobación pasando; un parte normal se carga en 4 toques o menos |
 | **5. Certificaciones** | Generación transaccional, PDF y Excel, links firmados, página pública de aprobación | E2E de certificación aprobada por el cliente pasando |
-| **6. n8n** | Emisión de eventos con HMAC, API key de servicio, idempotencia, los 6 workflows exportados y documentados | Los workflows corren contra el entorno local y los emails llegan a Mailpit |
+| **6. n8n** | Emisión de eventos con HMAC, **modelo `ApiKey` y rol `SERVICE`** (API key de servicio con permisos mínimos), idempotencia, los 6 workflows exportados y documentados | Los workflows corren contra el entorno local y los emails llegan a Mailpit |
 | **7. Dashboard y reportes** | Métricas y gráficos, resumen semanal | Dashboard con datos del seed |
 | **8. Cierre** | Seed de demo realista (ficticio: 3 clientes, unos 60 empleados, 3 meses de partes, documentos por vencer y vencidos), hardening, revisión de seguridad final, PWA, documentación completa, guía de despliegue | Alguien clona el repo, lo levanta con un comando y entiende el proyecto leyendo el README |
 
