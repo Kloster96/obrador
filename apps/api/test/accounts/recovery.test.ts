@@ -291,3 +291,25 @@ describe('POST /api/users/:id/recovery-link (admin)', () => {
     expect(await db.userToken.count()).toBe(0);
   });
 });
+
+describe('POST /api/auth/reset-password rate limit', () => {
+  beforeEach(resetDatabase);
+
+  it('answers 429 with the uniform error shape once the limit is exceeded', async () => {
+    const { app } = buildTestEnv({
+      rateLimits: { resetPassword: { windowMs: 60_000, limit: 2 } },
+    });
+    const attempt = () =>
+      request(app)
+        .post('/api/auth/reset-password')
+        .send({ token: 'not-a-real-token', password: 'a brand new passphrase 42' });
+
+    expect((await attempt()).status).toBe(400);
+    expect((await attempt()).status).toBe(400);
+    const limited = await attempt();
+    expect(limited.status).toBe(429);
+    expect(limited.body.error).toMatchObject({ code: 'RATE_LIMITED' });
+    expect(typeof limited.body.error.message).toBe('string');
+    expect(typeof limited.body.error.requestId).toBe('string');
+  });
+});
