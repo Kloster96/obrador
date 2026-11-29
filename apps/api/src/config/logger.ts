@@ -1,17 +1,31 @@
 import { pino, type DestinationStream, type Logger } from 'pino';
 
 /** Field names that must never reach the logs, at the top level or one level deep. */
-const SENSITIVE_KEYS = ['password', 'passwordHash', 'token', 'accessToken', 'refreshToken'];
+const SENSITIVE_KEYS = [
+  'password',
+  'newPassword',
+  'currentPassword',
+  'passwordHash',
+  'token',
+  'accessToken',
+  'refreshToken',
+  'refresh_token',
+  'tokenHash',
+  'cookie',
+  'set-cookie',
+  'authorization',
+];
 
 export const REDACT_PATHS = [
   ...SENSITIVE_KEYS,
   ...SENSITIVE_KEYS.map((key) => `*.${key}`),
-  'authorization',
-  'cookie',
-  'req.headers.authorization',
-  'req.headers.cookie',
-  'headers.authorization',
-  'headers.cookie',
+  // Header objects of requests and responses, one and two levels deep.
+  ...['req', 'res', '*.req', '*.res'].flatMap((root) =>
+    ['authorization', 'cookie', 'set-cookie', 'x-refresh-token'].map(
+      (header) => `${root}.headers["${header}"]`,
+    ),
+  ),
+  ...['authorization', 'cookie', 'set-cookie'].map((header) => `headers["${header}"]`),
 ];
 
 export function createLogger(level: string = 'info', destination?: DestinationStream): Logger {

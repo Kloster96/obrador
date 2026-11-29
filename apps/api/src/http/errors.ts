@@ -1,0 +1,43 @@
+/** Stable, machine-readable error codes (English UPPER_SNAKE). Messages are user-facing Spanish. */
+export const ERROR_CODES = [
+  'VALIDATION_ERROR',
+  'INVALID_JSON',
+  'PAYLOAD_TOO_LARGE',
+  'UNAUTHENTICATED',
+  'INVALID_CREDENTIALS',
+  'ACCOUNT_LOCKED',
+  'FORBIDDEN',
+  'CSRF_REJECTED',
+  'NOT_FOUND',
+  'CONFLICT',
+  'INVALID_TOKEN',
+  'RATE_LIMITED',
+  'REQUEST_TIMEOUT',
+  'INTERNAL_ERROR',
+] as const;
+
+export type ErrorCode = (typeof ERROR_CODES)[number];
+
+/** Error that is safe to show to the client: its status, code, message and details are public. */
+export class AppError extends Error {
+  constructor(
+    public readonly status: number,
+    public readonly code: ErrorCode,
+    message: string,
+    public readonly details?: unknown,
+  ) {
+    super(message);
+    this.name = 'AppError';
+  }
+}
+
+export const notFound = (message = 'No encontramos lo que buscás.') =>
+  new AppError(404, 'NOT_FOUND', message);
+export const forbidden = (message = 'No tenés permiso para hacer esto.') =>
+  new AppError(403, 'FORBIDDEN', message);
+export const unauthenticated = (message = 'Tenés que iniciar sesión.') =>
+  new AppError(401, 'UNAUTHENTICATED', message);
+
+export interface ErrorBody {
+  error: { code: ErrorCode; message: string; details?: unknown; requestId: string };
+}
