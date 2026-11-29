@@ -13,6 +13,8 @@
     "pretypecheck": "npm run db:generate",
     "test": "node --env-file-if-exists=../../.env ../../node_modules/vitest/vitest.mjs run",
     "pretest": "npm run db:generate",
+    "test:coverage": "node --env-file-if-exists=../../.env ../../node_modules/vitest/vitest.mjs run --coverage",
+    "pretest:coverage": "npm run db:generate",
     "db:generate": "node --env-file-if-exists=../../.env ../../node_modules/prisma/build/index.js generate",
     "db:migrate": "node --env-file-if-exists=../../.env ../../node_modules/prisma/build/index.js migrate dev",
     "db:deploy": "node --env-file-if-exists=../../.env ../../node_modules/prisma/build/index.js migrate deploy",
