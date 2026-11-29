@@ -1,6 +1,5 @@
 import cookieParser from 'cookie-parser';
 import { Router, type RequestHandler, type Response } from 'express';
-import { rateLimit } from 'express-rate-limit';
 import {
   changePasswordBodySchema,
   loginBodySchema,
@@ -9,11 +8,13 @@ import {
   type LoginResponse,
   type RefreshResponse,
 } from '@obrador/shared';
+import { clientInfo } from '../http/client-info.js';
 import { AppError } from '../http/errors.js';
+import { limiter } from '../http/rate-limit.js';
 import { requireCsrfHeader } from '../http/csrf.js';
 import { validate } from '../http/validate.js';
-import type { AuthConfig, RateLimitConfig } from './auth-config.js';
-import type { AuthService, ClientInfo } from './auth-service.js';
+import type { AuthConfig } from './auth-config.js';
+import type { AuthService } from './auth-service.js';
 import { requireAuthContext, requirePermission } from './guards.js';
 import { REFRESH_TOKEN_TTL_MS } from './session-policy.js';
 
@@ -25,34 +26,6 @@ export interface AuthRouterDeps {
   requireAuth: RequestHandler;
   config: AuthConfig;
 }
-
-function limiter({ windowMs, limit }: RateLimitConfig): RequestHandler {
-  return rateLimit({
-    windowMs,
-    limit,
-    standardHeaders: 'draft-7',
-    legacyHeaders: false,
-    // Uniform error shape instead of the library's plain-text 429.
-    handler: (_req, _res, next) =>
-      next(
-        new AppError(
-          429,
-          'RATE_LIMITED',
-          'Demasiados intentos. Esperá unos minutos antes de volver a probar.',
-        ),
-      ),
-  });
-}
-
-/**
- * Client info for the audit trail. `req.ip` is the real client only when Express `trust proxy`
- * is configured for the reverse proxy in front of the API (Caddy in production); otherwise it
- * is the proxy address. Rate limiting keys on the same value.
- */
-const clientInfo = (req: { ip?: string; get(name: string): string | undefined }): ClientInfo => ({
-  ip: req.ip ?? null,
-  userAgent: req.get('user-agent') ?? null,
-});
 
 /**
  * Auth routes. Paths are written in full (no mount prefix) so the route-enumeration test can

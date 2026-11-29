@@ -1,4 +1,11 @@
 import type { Express, RequestHandler } from 'express';
+import type { Logger } from 'pino';
+import { createAccountService } from './accounts/account-service.js';
+import { createAccountRouter } from './accounts/routes.js';
+import type { Mailer } from './mail/mailer.js';
+import { createSessionService } from './users/session-service.js';
+import { createUserAdminService } from './users/user-admin-service.js';
+import { createUsersRouter } from './users/routes.js';
 import { createAuditService, type AuditService } from './audit/audit-service.js';
 import type { AuthConfig } from './auth/auth-config.js';
 import { createAuthService } from './auth/auth-service.js';
@@ -17,6 +24,10 @@ export interface ApiModuleDeps {
   prisma: PrismaClient;
   config: AuthConfig;
   hasher: PasswordHasher;
+  mailer: Mailer;
+  /** Origin used to build links in emails (WEB_BASE_URL). */
+  webBaseUrl: string;
+  logger: Logger;
 }
 
 export interface ApiModule {
@@ -26,7 +37,14 @@ export interface ApiModule {
   audit: AuditService;
 }
 
-export function createApiModule({ prisma, config, hasher }: ApiModuleDeps): ApiModule {
+export function createApiModule({
+  prisma,
+  config,
+  hasher,
+  mailer,
+  webBaseUrl,
+  logger,
+}: ApiModuleDeps): ApiModule {
   const scopeFor = (organizationId: string) => scopedPrisma(prisma, organizationId);
   const audit = createAuditService(prisma);
   const requireAuth = createRequireAuth({ jwtAccessSecret: config.jwtAccessSecret, scopeFor });
@@ -37,12 +55,25 @@ export function createApiModule({ prisma, config, hasher }: ApiModuleDeps): ApiM
     hasher,
     jwtAccessSecret: config.jwtAccessSecret,
   });
+  const accountService = createAccountService({
+    prisma,
+    scopeFor,
+    audit,
+    hasher,
+    mailer,
+    webBaseUrl,
+    logger,
+  });
+  const userAdmin = createUserAdminService({ audit, mailer, webBaseUrl, logger });
+  const sessions = createSessionService({ audit });
 
   return {
     requireAuth,
     audit,
     mount(app) {
       app.use(createAuthRouter({ service: authService, requireAuth, config }));
+      app.use(createAccountRouter(accountService, config));
+      app.use(createUsersRouter({ users: userAdmin, sessions, requireAuth }));
     },
   };
 }

@@ -15,6 +15,9 @@ export interface AuthConfig {
     login: RateLimitConfig;
     refresh: RateLimitConfig;
     changePassword: RateLimitConfig;
+    acceptInvite: RateLimitConfig;
+    forgotPassword: RateLimitConfig;
+    resetPassword: RateLimitConfig;
   };
 }
 
@@ -28,6 +31,9 @@ export const DEFAULT_RATE_LIMITS: AuthConfig['rateLimits'] = {
   login: { windowMs: FIFTEEN_MINUTES, limit: 20 },
   refresh: { windowMs: FIFTEEN_MINUTES, limit: 60 },
   changePassword: { windowMs: FIFTEEN_MINUTES, limit: 10 },
+  acceptInvite: { windowMs: FIFTEEN_MINUTES, limit: 10 },
+  forgotPassword: { windowMs: FIFTEEN_MINUTES, limit: 5 },
+  resetPassword: { windowMs: FIFTEEN_MINUTES, limit: 10 },
 };
 
 export function buildAuthConfig(options: {

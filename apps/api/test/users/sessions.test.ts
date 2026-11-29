@@ -1,0 +1,120 @@
+import request from 'supertest';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { createTestUser } from '../support/auth-helpers.js';
+import { buildTestApp, refreshWith, signIn } from '../support/api.js';
+import { disconnectTestPrisma, getTestPrisma, resetDatabase } from '../support/test-db.js';
+import { describeDevice } from '../../src/users/device-label.js';
+
+const db = getTestPrisma();
+const CHROME_MAC =
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36';
+
+describe('device label', () => {
+  it('summarizes the user agent and tolerates missing ones', () => {
+    expect(describeDevice(CHROME_MAC)).toBe('Chrome en macOS');
+    expect(describeDevice('Mozilla/5.0 (Windows NT 10.0) Gecko/20100101 Firefox/127.0')).toBe(
+      'Firefox en Windows',
+    );
+    expect(describeDevice(null)).toBe('Dispositivo desconocido');
+    expect(describeDevice('curl/8')).toBe('Dispositivo desconocido');
+  });
+});
+
+describe('own sessions', () => {
+  beforeEach(resetDatabase);
+  afterAll(disconnectTestPrisma);
+
+  it('lists only active sessions of the caller with a current flag and no secrets', async () => {
+    const app = buildTestApp();
+    const user = await createTestUser(db, { label: 'ana', role: 'VIEWER' });
+    const other = await createTestUser(db, { label: 'bea', role: 'VIEWER' });
+    await signIn(app, other);
+
+    const first = await request(app)
+      .post('/api/auth/login')
+      .set('User-Agent', CHROME_MAC)
+      .send({ email: user.email, password: user.password });
+    const second = await signIn(app, user);
+    // A third, revoked session must not be listed.
+    const third = await signIn(app, user);
+    await request(app)
+      .post('/api/auth/logout')
+      .set('X-Requested-With', 'obrador')
+      .set('Cookie', `refresh_token=${third.refreshToken}`);
+
+    const res = await request(app).get('/api/sessions').set(second.auth);
+    expect(res.status).toBe(200);
+    expect(res.body.data).toHaveLength(2);
+    const current = res.body.data.filter((s: { current: boolean }) => s.current);
+    expect(current).toHaveLength(1);
+    expect(res.body.data.map((s: { device: string }) => s.device)).toContain('Chrome en macOS');
+    for (const s of res.body.data) {
+      expect(Object.keys(s).sort()).toEqual([
+        'createdAt',
+        'current',
+        'device',
+        'id',
+        'ip',
+        'lastUsedAt',
+      ]);
+    }
+    expect(JSON.stringify(res.body)).not.toMatch(/tokenHash|userAgent|refresh/i);
+    void first;
+  });
+
+  it('requires authentication', async () => {
+    expect((await request(buildTestApp()).get('/api/sessions')).status).toBe(401);
+  });
+
+  it('revokes an own session, which can no longer refresh', async () => {
+    const app = buildTestApp();
+    const user = await createTestUser(db, { label: 'ana', role: 'SUPERVISOR' });
+    const a = await signIn(app, user);
+    const b = await signIn(app, user);
+    const list = await request(app).get('/api/sessions').set(a.auth);
+    const other = list.body.data.find((s: { current: boolean }) => !s.current);
+
+    const del = await request(app).delete(`/api/sessions/${other.id}`).set(a.auth);
+    expect(del.status).toBe(204);
+    expect((await refreshWith(app, b.refreshToken)).status).toBe(401);
+    expect((await refreshWith(app, a.refreshToken)).status).toBe(200);
+
+    const audit = await db.auditLog.findFirstOrThrow({
+      where: { action: 'AUTH_SESSIONS_REVOKED' },
+    });
+    expect(audit.actorUserId).toBe(user.id);
+    const again = await request(app).delete(`/api/sessions/${other.id}`).set(a.auth);
+    expect(again.status).toBe(404);
+  });
+
+  it('IDOR: cannot revoke a session of another user or another organization (404)', async () => {
+    const app = buildTestApp();
+    const user = await createTestUser(db, { label: 'ana', role: 'VIEWER' });
+    const sameOrg = await createTestUser(db, {
+      label: 'sam',
+      role: 'VIEWER',
+      organizationId: user.organizationId,
+    });
+    const otherOrg = await createTestUser(db, { label: 'oli', role: 'VIEWER' });
+    const me = await signIn(app, user);
+    await signIn(app, sameOrg);
+    await signIn(app, otherOrg);
+
+    for (const victim of [sameOrg, otherOrg]) {
+      const family = await db.refreshToken.findFirstOrThrow({ where: { userId: victim.id } });
+      const res = await request(app).delete(`/api/sessions/${family.familyId}`).set(me.auth);
+      expect(res.status).toBe(404);
+      expect(res.body.error.code).toBe('NOT_FOUND');
+      expect(await db.refreshToken.count({ where: { userId: victim.id, revokedAt: null } })).toBe(
+        1,
+      );
+    }
+  });
+
+  it('rejects a malformed id', async () => {
+    const app = buildTestApp();
+    const user = await createTestUser(db, { label: 'ana' });
+    const me = await signIn(app, user);
+    expect((await request(app).delete('/api/sessions/not-a-uuid').set(me.auth)).status).toBe(400);
+  });
+});

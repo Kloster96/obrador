@@ -5,6 +5,7 @@ import { buildAuthConfig } from './auth/auth-config.js';
 import { createPasswordHasher, hashProfileFor } from './auth/password-hasher.js';
 import { createApiModule } from './composition.js';
 import { createPrismaClient } from './db/client.js';
+import { createSmtpMailer } from './mail/smtp-mailer.js';
 
 function main(): void {
   let env;
@@ -22,6 +23,9 @@ function main(): void {
     prisma,
     config: buildAuthConfig({ jwtAccessSecret: env.JWT_ACCESS_SECRET, nodeEnv: env.NODE_ENV }),
     hasher: createPasswordHasher(hashProfileFor(env.NODE_ENV)),
+    mailer: createSmtpMailer({ host: env.SMTP_HOST, port: env.SMTP_PORT, from: env.MAIL_FROM }),
+    webBaseUrl: env.WEB_BASE_URL,
+    logger,
   });
   const app = createApp({
     logger,

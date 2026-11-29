@@ -12,7 +12,7 @@ const PUBLIC_ROUTES = new Set([
   '/api/auth/login',
   '/api/auth/refresh', // cookie-authenticated, CSRF-guarded
   '/api/auth/logout', // cookie-authenticated, CSRF-guarded
-  // batch 3 (not implemented yet): public by design, protected by single-use tokens + rate limit
+  // public by design: protected by single-use tokens + rate limit
   '/api/auth/forgot-password',
   '/api/auth/reset-password',
   '/api/auth/accept-invite',
@@ -72,14 +72,30 @@ describe('route enumeration', () => {
     expect(unguarded).toEqual([]);
   });
 
-  it('has no stale entries in the public allowlist except the documented batch-3 ones', () => {
-    const batch3 = new Set([
-      '/api/auth/forgot-password',
-      '/api/auth/reset-password',
-      '/api/auth/accept-invite',
-    ]);
+  it('has no stale entries in the public allowlist', () => {
     const existing = new Set(routes.map((r) => r.path));
-    const stale = [...PUBLIC_ROUTES].filter((p) => !existing.has(p) && !batch3.has(p));
+    const stale = [...PUBLIC_ROUTES].filter((p) => !existing.has(p));
     expect(stale).toEqual([]);
+  });
+
+  it('knows the account, session and user routes', () => {
+    const found = routes.map((r) => `${r.method} ${r.path}`);
+    expect(found).toEqual(
+      expect.arrayContaining([
+        'POST /api/auth/accept-invite',
+        'POST /api/auth/forgot-password',
+        'POST /api/auth/reset-password',
+        'GET /api/sessions',
+        'DELETE /api/sessions/:id',
+        'POST /api/users',
+        'GET /api/users',
+        'GET /api/users/:id',
+        'PATCH /api/users/:id',
+        'POST /api/users/:id/deactivate',
+        'POST /api/users/:id/activate',
+        'POST /api/users/:id/recovery-link',
+        'POST /api/users/:id/revoke-sessions',
+      ]),
+    );
   });
 });
