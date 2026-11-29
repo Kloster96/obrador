@@ -1,0 +1,54 @@
+import { describe, expect, it } from 'vitest';
+import { PERMISSIONS, ROLES, hasPermission, type Permission } from '../src/index.js';
+
+const ALL_PERMISSIONS = Object.keys(PERMISSIONS) as Permission[];
+
+describe('permission matrix (role x action)', () => {
+  it('lets ADMIN do everything in the matrix', () => {
+    for (const permission of ALL_PERMISSIONS) {
+      expect(hasPermission(ROLES.ADMIN, permission)).toBe(true);
+    }
+  });
+
+  it('restricts user management to ADMIN', () => {
+    const adminOnly: Permission[] = [
+      'users.read',
+      'users.create',
+      'users.update',
+      'users.deactivate',
+      'users.recovery-link',
+      'users.revoke-sessions',
+    ];
+    for (const permission of adminOnly) {
+      expect(hasPermission(ROLES.ADMIN, permission)).toBe(true);
+      for (const role of [ROLES.HSE, ROLES.SUPERVISOR, ROLES.VIEWER, ROLES.SERVICE]) {
+        expect(hasPermission(role, permission), `${role} ${permission}`).toBe(false);
+      }
+    }
+  });
+
+  it('gives every human role self-service actions', () => {
+    const selfService: Permission[] = [
+      'auth.me',
+      'auth.change-password',
+      'sessions.read-own',
+      'sessions.revoke-own',
+    ];
+    for (const role of [ROLES.ADMIN, ROLES.HSE, ROLES.SUPERVISOR, ROLES.VIEWER]) {
+      for (const permission of selfService) {
+        expect(hasPermission(role, permission), `${role} ${permission}`).toBe(true);
+      }
+    }
+  });
+
+  it('denies the machine role SERVICE everything in this phase', () => {
+    for (const permission of ALL_PERMISSIONS) {
+      expect(hasPermission(ROLES.SERVICE, permission)).toBe(false);
+    }
+  });
+
+  it('denies unknown actions and roles (fail closed)', () => {
+    expect(hasPermission('ADMIN', 'nope.nothing' as Permission)).toBe(false);
+    expect(hasPermission('ROOT' as never, 'users.read')).toBe(false);
+  });
+});
