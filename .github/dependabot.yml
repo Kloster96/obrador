@@ -9,7 +9,7 @@ updates:
       # TypeScript is pinned to 5.9 because typescript-eslint does not support
       # TypeScript 6.1 or newer yet. Re-evaluate when it does.
       - dependency-name: typescript
-        update-types: ["version-update:semver-major"]
+        update-types: ['version-update:semver-major']
   - package-ecosystem: github-actions
     directory: /
     schedule:
