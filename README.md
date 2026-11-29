@@ -41,6 +41,10 @@ npm install
 docker compose --env-file .env -f infra/docker-compose.yml up -d
 npm run dev -w @obrador/api       # API en http://localhost:4000/health
 npm run dev -w @obrador/web       # Web en http://localhost:5173
+
+# Primer ADMIN de una organización (imprime el enlace de invitación una sola vez)
+npm run create-admin -w @obrador/api -- --org-name "Montajes del Sur S.R.L." --cuit 30-12345678-9 \
+  --email admin@example.com --first-name Mariana --last-name Quiroga
 ```
 
 Para ver si quedó todo sano:

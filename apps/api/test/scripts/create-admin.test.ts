@@ -1,0 +1,125 @@
+import request from 'supertest';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { createAdmin, parseCreateAdminArgs } from '../../src/scripts/create-admin.js';
+import { hashToken } from '../../src/auth/tokens.js';
+import { buildTestApp, loginAs } from '../support/api.js';
+import { createTestUser } from '../support/auth-helpers.js';
+import { disconnectTestPrisma, getTestPrisma, resetDatabase } from '../support/test-db.js';
+
+const db = getTestPrisma();
+const WEB = 'http://web.test';
+const input = {
+  orgName: 'Montajes del Sur S.R.L.',
+  cuit: '30-12345678-9',
+  email: 'Admin@Montajes.example.test',
+  firstName: 'Mariana',
+  lastName: 'Quiroga',
+};
+
+describe('createAdmin', () => {
+  beforeEach(resetDatabase);
+  afterAll(disconnectTestPrisma);
+
+  it('creates the organization, a passwordless ADMIN and an invitation link', async () => {
+    const result = await createAdmin(db, input, { webBaseUrl: WEB });
+
+    expect(result.link).toMatch(
+      new RegExp(`^${WEB}/aceptar-invitacion\\?token=[A-Za-z0-9_-]{43}$`),
+    );
+    const org = await db.organization.findFirstOrThrow();
+    expect(org).toMatchObject({ legalName: input.orgName, taxId: input.cuit });
+    const user = await db.user.findUniqueOrThrow({
+      where: { email: 'admin@montajes.example.test' },
+    });
+    expect(user).toMatchObject({
+      role: 'ADMIN',
+      organizationId: org.id,
+      passwordHash: null,
+      isActive: true,
+    });
+
+    const token = new URL(result.link).searchParams.get('token')!;
+    const stored = await db.userToken.findFirstOrThrow({ where: { userId: user.id } });
+    expect(stored.type).toBe('INVITE');
+    expect(stored.tokenHash).toBe(hashToken(token));
+    expect(JSON.stringify(stored)).not.toContain(token);
+    const hours = (stored.expiresAt.getTime() - Date.now()) / 3_600_000;
+    expect(hours).toBeGreaterThan(71.9);
+  });
+
+  it('the link works end to end: accept the invite, then log in', async () => {
+    const result = await createAdmin(db, input, { webBaseUrl: WEB });
+    const token = new URL(result.link).searchParams.get('token')!;
+    const app = buildTestApp();
+    const password = 'a brand new passphrase 42';
+    expect(
+      (await request(app).post('/api/auth/accept-invite').send({ token, password })).status,
+    ).toBe(204);
+    expect((await loginAs(app, { email: 'admin@montajes.example.test' }, password)).status).toBe(
+      200,
+    );
+  });
+
+  it('reuses an existing organization by CUIT', async () => {
+    await createAdmin(db, input, { webBaseUrl: WEB });
+    await createAdmin(db, { ...input, email: 'otra@montajes.example.test' }, { webBaseUrl: WEB });
+    expect(await db.organization.count()).toBe(1);
+    expect(await db.user.count()).toBe(2);
+  });
+
+  it('refuses an email that already exists (in any organization) and changes nothing', async () => {
+    const existing = await createTestUser(db, { label: 'taken' });
+    const before = await db.organization.count();
+    await expect(
+      createAdmin(
+        db,
+        { ...input, cuit: '30-99999999-1', email: existing.email },
+        { webBaseUrl: WEB },
+      ),
+    ).rejects.toThrow(/ya existe/i);
+    expect(await db.organization.count()).toBe(before);
+    expect(await db.userToken.count()).toBe(0);
+  });
+
+  it('does not write the token to the audit log', async () => {
+    const result = await createAdmin(db, input, { webBaseUrl: WEB });
+    const token = new URL(result.link).searchParams.get('token')!;
+    expect(JSON.stringify(await db.auditLog.findMany())).not.toContain(token);
+  });
+});
+
+describe('parseCreateAdminArgs', () => {
+  const argv = [
+    '--org-name',
+    'Montajes del Sur S.R.L.',
+    '--cuit',
+    '30-12345678-9',
+    '--email',
+    'admin@example.test',
+    '--first-name',
+    'Mariana',
+    '--last-name',
+    'Quiroga',
+  ];
+
+  it('parses the five required flags', () => {
+    expect(parseCreateAdminArgs(argv)).toEqual({
+      orgName: 'Montajes del Sur S.R.L.',
+      cuit: '30-12345678-9',
+      email: 'admin@example.test',
+      firstName: 'Mariana',
+      lastName: 'Quiroga',
+    });
+  });
+
+  it('rejects missing flags, bad emails, bad CUITs and unknown flags', () => {
+    expect(() => parseCreateAdminArgs(argv.slice(2))).toThrow(/org-name/);
+    expect(() => parseCreateAdminArgs([...argv, '--password', 'x'])).toThrow();
+    expect(() =>
+      parseCreateAdminArgs(argv.map((a) => (a === 'admin@example.test' ? 'nope' : a))),
+    ).toThrow(/email/);
+    expect(() =>
+      parseCreateAdminArgs(argv.map((a) => (a === '30-12345678-9' ? '123' : a))),
+    ).toThrow(/cuit/i);
+  });
+});

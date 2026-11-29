@@ -15,14 +15,15 @@ npm workspaces monorepo, TypeScript `strict`, Node >=22. API: Express + Zod + pi
 
 ## Commands
 
-| Command                                                            | What it does                                       |
-| ------------------------------------------------------------------ | -------------------------------------------------- |
-| `npm install`                                                      | Install all workspaces                             |
-| `npm run lint` / `format`                                          | ESLint (flat config) / Prettier                    |
-| `npm run typecheck`                                                | Builds shared, then `tsc --noEmit` in each package |
-| `npm test`                                                         | Builds shared, then Vitest in each package         |
-| `npm run build`                                                    | Builds shared, api and web                         |
-| `docker compose --env-file .env -f infra/docker-compose.yml up -d` | Local infra                                        |
+| Command                                                                                                          | What it does                                       |
+| ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| `npm install`                                                                                                    | Install all workspaces                             |
+| `npm run lint` / `format`                                                                                        | ESLint (flat config) / Prettier                    |
+| `npm run typecheck`                                                                                              | Builds shared, then `tsc --noEmit` in each package |
+| `npm test`                                                                                                       | Builds shared, then Vitest in each package         |
+| `npm run build`                                                                                                  | Builds shared, api and web                         |
+| `npm run create-admin -w @obrador/api -- --org-name ... --cuit ... --email ... --first-name ... --last-name ...` | Creates org + first ADMIN, prints invite link once |
+| `docker compose --env-file .env -f infra/docker-compose.yml up -d`                                               | Local infra                                        |
 
 ## Style rules
 

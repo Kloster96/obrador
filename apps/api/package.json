@@ -9,6 +9,8 @@
     "build": "tsc -p tsconfig.build.json",
     "prebuild": "npm run db:generate",
     "start": "node dist/server.js",
+    "create-admin": "tsx --env-file-if-exists=../../.env src/scripts/create-admin.ts",
+    "precreate-admin": "npm run db:generate",
     "typecheck": "tsc --noEmit",
     "pretypecheck": "npm run db:generate",
     "test": "node --env-file-if-exists=../../.env ../../node_modules/vitest/vitest.mjs run",
