@@ -1,17 +1,207 @@
 # Seguridad
 
-> Documento inicial (Fase 0). La Fase 1 lo completa con modelo de amenazas (STRIDE), controles y matriz de permisos.
+Este documento describe qué protege el sistema hoy (Fases 0 y 1), cómo se verifica y qué límites conocemos. Cada control apunta al test que lo prueba: si el test falla, el control se rompió.
 
-## Controles vigentes en la Fase 0
+> **Leé primero** la sección [Trade-offs y límites conocidos](#trade-offs-y-límites-conocidos). Son decisiones tomadas a propósito, con su motivo y su mitigación.
 
-- Secretos solo por variables de entorno; `.env` está en `.gitignore` y `.env.example` solo trae valores de ejemplo.
-- Validación de variables de entorno con Zod al arrancar: si falta una, la API no arranca (y el mensaje nunca muestra valores).
-- Logs JSON con pino y redacción de `password`, `token`, `authorization` y `cookie`.
-- `helmet` y límite de 1 MB en el body JSON.
-- `/health` sin datos sensibles.
-- Docker Compose de desarrollo con todos los puertos atados a `127.0.0.1`; el Postgres de n8n no publica puerto; bucket S3 (RustFS) privado.
-- CI con `npm audit --audit-level=high`, gitleaks y Dependabot.
+## Índice
 
-## Pendiente
+1. [Modelo de amenazas (STRIDE)](#modelo-de-amenazas-stride)
+2. [Controles implementados](#controles-implementados)
+3. [Matriz de permisos](#matriz-de-permisos)
+4. [Rate limiting](#rate-limiting)
+5. [Contraseñas](#contraseñas)
+6. [Sesiones](#sesiones)
+7. [Trade-offs y límites conocidos](#trade-offs-y-límites-conocidos)
+8. [Fuera de alcance](#fuera-de-alcance)
+9. [Política de retención (supuesto a validar)](#política-de-retención-supuesto-a-validar)
 
-Autenticación, autorización (RBAC e IDOR), aislamiento por organización, archivos, links de aprobación, integración con n8n, datos personales (Ley 25.326) y política de retención: Fases 1 a 8.
+## Modelo de amenazas (STRIDE)
+
+Modelo simple, por componente. **S**poofing (suplantación), **T**ampering (alteración), **R**epudiation (repudio), **I**nformation disclosure (filtración), **D**enial of service, **E**levation of privilege.
+
+| Componente                      | Amenaza principal                                                         | Control                                                                                                                               |
+| ------------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| **API**                         | S: adivinar contraseñas, robar un access token                            | argon2id, bloqueo por intentos, rate limit por IP, access token de 15 min                                                             |
+|                                 | T: mass assignment, inyección en parámetros                               | Zod `strict` en cada entrada, mapeo explícito de campos, Prisma con parámetros                                                        |
+|                                 | R: "yo no hice eso"                                                       | `AuditLog` de eventos de autenticación y administración, con IP y user agent                                                          |
+|                                 | I: IDOR (leer datos de otra organización), mensajes de error con detalles | cliente Prisma aislado por `organizationId`, 404 en vez de 403, error uniforme sin stack                                              |
+|                                 | D: ráfagas de requests, requests colgados                                 | rate limit, límite de body de 1 MB, timeout por request                                                                               |
+|                                 | E: usar una acción de otro rol                                            | `requireAuth` + `requirePermission` en cada ruta (test de enumeración), el rol se lee de la base, no del token                        |
+| **Base de datos**               | I/T: una consulta sin filtro de organización mezcla datos de clientes     | extensión de Prisma fail-closed + test de allowlist (ADR-005); hashes de tokens, nunca tokens en claro                                |
+|                                 | D: dejar la organización sin ADMIN por una carrera                        | transacción con `SELECT ... FOR UPDATE` (excepción documentada, ADR-005)                                                              |
+| **Cookie de refresh/navegador** | S/E: robo del refresh token (XSS, CSRF, red)                              | `httpOnly`, `SameSite=Strict`, `Secure` en producción, `Path=/api/auth`, header `X-Requested-With`, rotación con reuso                |
+|                                 | I: access token persistido en el navegador                                | solo en memoria del frontend; nunca en `localStorage`                                                                                 |
+| **Email / mailer**              | I: contraseñas por mail, HTML inyectado desde nombres                     | solo enlaces de un solo uso; `escapeHtml` en las plantillas; tokens guardados hasheados                                               |
+|                                 | S: enlace de invitación/recuperación interceptado                         | un solo uso, vence (72 h / 30 min), emitir uno nuevo invalida el anterior                                                             |
+| **Script `create-admin`**       | E: crear un ADMIN sin control                                             | solo se ejecuta con acceso al servidor y a `.env`; imprime el enlace una vez y no guarda el token en claro (no escribe en `AuditLog`) |
+| **Storage (RustFS/S3)**         | _Futuro_: acceso a archivos de otra organización, malware subido          | bucket privado, URLs firmadas, validación por contenido                                                                               |
+| **n8n / webhooks**              | _Futuro (Fase 6)_: webhook falsificado o repetido                         | HMAC-SHA256 + `eventId` idempotente; API key con rol `SERVICE`                                                                        |
+
+## Controles implementados
+
+Mapeo a **OWASP Top 10 (2021)** y áreas de **ASVS nivel 1**.
+
+| Área (OWASP / ASVS)                   | Qué hacemos                                                                                                                 | Test que lo prueba                                                                                                            |
+| ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| A01 Control de acceso (V4)            | RBAC con matriz tipada; `requireAuth` + `requirePermission` en cada ruta no pública                                         | `test/route-guards.test.ts`, `test/auth/guards.test.ts`, `test/users/security.test.ts`                                        |
+| A01 IDOR / aislamiento (V4)           | Cliente Prisma que inyecta `organizationId`; otra organización recibe 404                                                   | `test/scoped-prisma.test.ts`, `test/users/user-admin.test.ts`, `test/users/sessions.test.ts`                                  |
+| A01 Cliente sin aislar fuera de lugar | Solo los archivos de una allowlist pueden importar el cliente sin aislar                                                    | `test/unscoped-client-guard.test.ts`                                                                                          |
+| A02 Criptografía (V6, V9)             | argon2id; JWT HS256 fijado; tokens aleatorios de 32 bytes guardados como SHA-256; HMAC para el bloqueo                      | `test/auth/password-hasher.test.ts`, `test/auth/jwt.test.ts`, `test/auth/tokens.test.ts`                                      |
+| A03 Inyección (V5)                    | Zod `strict` en body, params y query; Prisma con parámetros; consulta cruda solo con `Prisma.sql`                           | `test/http.test.ts` (validate), `test/accounts/last-admin-guard.test.ts` (sin `Unsafe`)                                       |
+| A03 Mass assignment (V5)              | Campos extra (`role`, `organizationId`, `isActive`) se rechazan, no se ignoran                                              | `test/users/security.test.ts`, `test/http.test.ts`                                                                            |
+| A04 Diseño inseguro (V1)              | Sin registro público; invitación por ADMIN; regla "siempre un ADMIN activo" a prueba de carreras                            | `test/accounts/invite.test.ts`, `test/accounts/last-admin-guard.test.ts`                                                      |
+| A05 Configuración (V14)               | helmet con CSP estricta, CORS solo a `WEB_ORIGIN`, `Cache-Control: no-store`, env validado con Zod, `TRUST_PROXY` explícito | `test/http.test.ts`, `test/env.test.ts`, `test/trust-proxy.test.ts`                                                           |
+| A06 Componentes vulnerables (V14)     | `npm audit --audit-level=high`, Dependabot, versiones fijadas                                                               | CI (`verify`)                                                                                                                 |
+| A07 Autenticación (V2, V3)            | Error genérico, tiempo constante con argon2 de relleno, bloqueo por HMAC, sesiones rotativas con detección de reuso         | `test/auth/login.test.ts`, `test/auth/login-throttle.test.ts`, `test/auth/session.test.ts`, `test/auth/refresh-grace.test.ts` |
+| A07 Recuperación de cuenta (V2)       | Respuesta idéntica exista o no el email; token de un solo uso; el reset revoca todas las sesiones                           | `test/accounts/recovery.test.ts`                                                                                              |
+| A07 Gestión de sesión (V3)            | Cookie `httpOnly`/`SameSite=Strict`/`Secure`; CSRF por header; revocar sesiones                                             | `test/auth/session.test.ts`, `test/users/sessions.test.ts`                                                                    |
+| A08 Integridad (V10)                  | Lockfile, CI, gitleaks; tokens de un solo uso con claim atómico                                                             | CI (`gitleaks`), `test/accounts/invite.test.ts`                                                                               |
+| A09 Logs y monitoreo (V7)             | pino con redacción de secretos; `AuditLog` con allowlist de campos (nunca hashes ni tokens); request id                     | `test/logger.test.ts`, `test/audit/audit.test.ts`, `test/http.test.ts`                                                        |
+| A04/A05 Abuso de recursos (V11)       | Rate limit por endpoint, límite de body, paginación con tope de 100, timeout                                                | `test/auth/rate-limit.test.ts`, `test/accounts/*.test.ts`, `test/http.test.ts`                                                |
+| Privacidad de respuestas (V8)         | Las respuestas no incluyen hashes ni secretos; auditoría sin datos sensibles                                                | `test/users/security.test.ts`                                                                                                 |
+| Emails (V5)                           | HTML escapado; sin contraseñas en los mensajes                                                                              | `test/mail/mail.test.ts`                                                                                                      |
+| Bootstrap (V2)                        | `create-admin` crea el primer ADMIN sin contraseña y sin guardar el token                                                   | `test/scripts/create-admin.test.ts`                                                                                           |
+
+## Matriz de permisos
+
+Fuente única: `PERMISSIONS` en `packages/shared/src/permissions.ts`. Lo que no figura, está denegado. `SERVICE` (cuentas de máquina, Fase 6) no tiene ningún permiso todavía.
+
+| Acción (permiso)                                                   | ADMIN | HSE | SUPERVISOR | VIEWER |
+| ------------------------------------------------------------------ | :---: | :-: | :--------: | :----: |
+| Ver mi perfil (`auth.me`)                                          |  Sí   | Sí  |     Sí     |   Sí   |
+| Cambiar mi contraseña (`auth.change-password`)                     |  Sí   | Sí  |     Sí     |   Sí   |
+| Ver mis sesiones (`sessions.read-own`)                             |  Sí   | Sí  |     Sí     |   Sí   |
+| Cerrar una de mis sesiones (`sessions.revoke-own`)                 |  Sí   | Sí  |     Sí     |   Sí   |
+| Listar y ver usuarios (`users.read`)                               |  Sí   | No  |     No     |   No   |
+| Crear usuarios / invitar (`users.create`)                          |  Sí   | No  |     No     |   No   |
+| Editar nombre y rol (`users.update`)                               |  Sí   | No  |     No     |   No   |
+| Desactivar y reactivar (`users.deactivate`)                        |  Sí   | No  |     No     |   No   |
+| Generar enlace de recuperación (`users.recovery-link`)             |  Sí   | No  |     No     |   No   |
+| Revocar todas las sesiones de un usuario (`users.revoke-sessions`) |  Sí   | No  |     No     |   No   |
+| Desbloquear una cuenta (`users.unlock`)                            |  Sí   | No  |     No     |   No   |
+
+Rutas públicas (sin sesión): `POST /api/auth/login`, `refresh`, `logout`, `forgot-password`, `reset-password`, `accept-invite` y `GET /health`. La lista de rutas públicas está en `test/route-guards.test.ts`: agregar una es una decisión explícita.
+
+## Rate limiting
+
+Por IP del cliente, en memoria (por instancia). Los números reales están en `DEFAULT_RATE_LIMITS` (`apps/api/src/auth/auth-config.ts`).
+
+| Endpoint                         | Límite      | Ventana |
+| -------------------------------- | ----------- | ------- |
+| `POST /api/auth/login`           | 20 requests | 15 min  |
+| `POST /api/auth/refresh`         | 60 requests | 15 min  |
+| `POST /api/auth/change-password` | 10 requests | 15 min  |
+| `POST /api/auth/accept-invite`   | 10 requests | 15 min  |
+| `POST /api/auth/forgot-password` | 5 requests  | 15 min  |
+| `POST /api/auth/reset-password`  | 10 requests | 15 min  |
+
+Al superarlo: `429 RATE_LIMITED` con el error uniforme. Es una capa distinta del bloqueo por cuenta (ver más abajo). Ver también [TRUST_PROXY](#c-trust_proxy) y [límite por instancia](#i-el-rate-limit-en-memoria-es-por-instancia).
+
+## Contraseñas
+
+| Tema            | Decisión                                                                                                                                                                             |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Algoritmo       | argon2id                                                                                                                                                                             |
+| Parámetros prod | memoria 19 456 KiB (19 MiB), 2 pasadas, paralelismo 1 (mínimo recomendado por OWASP)                                                                                                 |
+| Parámetros test | memoria 1 024 KiB, 1 pasada: **solo** con `NODE_ENV=test`, para que los tests no tarden minutos                                                                                      |
+| Política        | mínimo 10 y máximo 128 caracteres; **sin reglas de composición** (estilo NIST 800-63B); se rechazan las de una lista de contraseñas comunes y las iguales a la parte local del email |
+| Almacenamiento  | solo el hash; el hash nunca sale en una respuesta, un log ni la auditoría                                                                                                            |
+| Cambio/recupero | cambiar o recuperar la contraseña revoca **todas** las sesiones del usuario                                                                                                          |
+
+## Sesiones
+
+| Elemento                      | Valor                                                                                                               |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Access token                  | JWT HS256, **15 min**, claims `sub`, `org`, `role`, `sid`; vive en memoria del frontend                             |
+| Refresh token                 | 32 bytes aleatorios, guardado como SHA-256, **rotado en cada uso**                                                  |
+| Vida del refresh              | **30 días deslizantes** (se renueva en cada rotación)                                                               |
+| Inactividad ADMIN y HSE       | la sesión muere tras **8 h** sin refresh                                                                            |
+| Inactividad SUPERVISOR/VIEWER | solo los 30 días (teléfono en obra)                                                                                 |
+| Reuso detectado               | si vuelve un token ya rotado, se revoca **toda la familia** y se audita `AUTH_REFRESH_REUSE_DETECTED`               |
+| Período de gracia             | **30 s**: un token recién rotado se acepta una vez (ver [trade-off d](#d-el-período-de-gracia-de-30-s-del-refresh)) |
+| Cookie                        | `refresh_token`: `httpOnly`, `SameSite=Strict`, `Path=/api/auth`, `Secure` si `NODE_ENV=production`                 |
+| CSRF                          | refresh y logout exigen `X-Requested-With: obrador` además de `SameSite=Strict`                                     |
+
+> En desarrollo por `http://localhost` la cookie no puede ser `Secure`; por eso se deriva de `NODE_ENV`. Nunca levantes producción con `NODE_ENV` distinto de `production`.
+
+## Trade-offs y límites conocidos
+
+Cada ítem dice qué se decidió, por qué y cómo se mitiga.
+
+### a) El access token sigue válido hasta 15 min después de cerrar sesión
+
+- **Por qué:** el access token es un JWT sin estado; validar cada request contra una lista de revocados sería volver a tener sesiones en servidor.
+- **Qué sí es inmediato:** desactivar a un usuario y cambiarle el rol, porque `requireAuth` recarga al usuario de la base en cada request y toma el rol de ahí, no del token.
+- **Mitigación:** vida corta (15 min) y rotación del refresh: sin refresh válido, el atacante pierde la sesión a los 15 min como máximo.
+
+### b) Bloqueo de login por intentos
+
+- **Diseño:** la clave es `HMAC-SHA256(LOGIN_THROTTLE_SECRET, email normalizado)`. La tabla `LoginThrottle` nunca guarda el email. **5 fallos seguidos bloquean 15 min** y devuelven `423 ACCOUNT_LOCKED` con **la misma respuesta** para emails existentes y no existentes (también para usuarios inactivos o sin activar), así el bloqueo no revela qué cuentas existen.
+- **Límite conocido:** quien conozca un email puede bloquear esa cuenta a propósito (5 intentos fallidos, 15 min, repetible).
+- **Por qué no clave por IP:** no frena un ataque distribuido y castiga a quienes comparten una IP (NAT de una planta).
+- **Mitigaciones:** la recuperación de contraseña **funciona estando bloqueado** (y completarla desbloquea), un ADMIN puede desbloquear (`POST /api/users/:id/unlock`) y el login tiene rate limit por IP (20 cada 15 min).
+- **Limpieza:** los contadores sin actividad se vencen a las 24 h.
+- **Tests:** `test/auth/login-throttle.test.ts`, `test/auth/lockout.test.ts`.
+
+### c) `TRUST_PROXY`
+
+- **Qué hace:** define cuántos proxies de confianza hay delante de la API. Determina `req.ip`, la clave del rate limit y la IP de la auditoría.
+- **Valores:** `false` (por defecto: se ignora `X-Forwarded-For`) o un entero positivo (saltos de confianza). **`true` se rechaza** al arrancar: confía en toda la cadena de `X-Forwarded-For`, que cualquier cliente puede falsificar para esquivar el rate limit o falsear la IP de auditoría.
+- **Producción:** `TRUST_PROXY=1` detrás de Caddy. **Pendiente de la Fase 8** (`infra/docker-compose.prod.yml`), anotado en `docs/checklist-pendientes.md`.
+- **Test:** `test/trust-proxy.test.ts`.
+
+### d) El período de gracia de 30 s del refresh
+
+- **Por qué:** con varias pestañas o un reintento de red, dos refresh salen casi a la vez con el mismo token; el segundo parecería un reuso y cerraría la sesión del usuario legítimo.
+- **Cómo:** un token recién rotado se acepta **una sola vez** dentro de los 30 s; la respuesta trae solo un access token (sin refresh nuevo y sin tocar la cookie) y se audita `AUTH_REFRESH_GRACE_USED`. Un segundo uso o uno pasados los 30 s es reuso: se revoca la familia.
+- **Qué cuesta:** un refresh token robado y recién rotado se puede usar **una vez** en esos 30 s para obtener un access token (15 min). No obtiene refresh token, así que no puede persistir.
+- **Pendiente:** el frontend igual tiene que serializar los refresh entre pestañas (Fase 4, `docs/checklist-pendientes.md`). La gracia es una red de seguridad, no el diseño.
+- **Test:** `test/auth/refresh-grace.test.ts`.
+
+### e) El tiempo de "olvidé mi contraseña" es de mejor esfuerzo
+
+- La respuesta es idéntica exista o no el email, y para igualar tiempos se envía el mail sin esperar y se hacen consultas señuelo en la rama del email inexistente.
+- **No está garantizado:** no hay test de tiempos (serían inestables) y un observador muy preciso podría distinguir ramas. Mitigan el rate limit (5 cada 15 min) y que la respuesta nunca confirma nada.
+
+### f) Los requests bloqueados igual hacen trabajo de argon2
+
+- Cuando una cuenta está bloqueada, igual se corre una verificación argon2 de relleno. **Costo:** CPU que un atacante puede provocar (acotado por el rate limit de login). **Beneficio:** el tiempo de respuesta no distingue "bloqueada" de "no bloqueada". Elegimos no filtrar información.
+
+### g) Si falla el mail de invitación, el request no falla
+
+- `POST /api/users` responde `201` con `invitationEmailSent: false`; el usuario ya fue creado. Fallar el request dejaría un usuario creado y un error confuso.
+- **Mitigación:** el ADMIN usa `POST /api/users/:id/recovery-link` y comparte el enlace por otro canal.
+
+### h) Excepción de consulta cruda en el guard del último ADMIN
+
+- La regla "la organización conserva al menos un ADMIN activo" necesita bloquear filas (`SELECT ... FOR UPDATE`) dentro de una transacción interactiva, que el cliente aislado rechaza a propósito. Es **la única excepción**, en un solo módulo (`accounts/last-admin-guard.ts`), con tres condiciones obligatorias y tests que las vigilan. Detalle en [ADR-005](adr/ADR-005-multi-tenant-logico-por-organizacion.md).
+
+### i) El rate limit en memoria es por instancia
+
+- Con varias instancias de la API el límite efectivo se multiplica. Hoy hay una sola instancia. **Mitigación futura:** store compartido (Redis o Postgres) si se escala horizontalmente. Ver [fuera de alcance](#fuera-de-alcance).
+
+## Fuera de alcance
+
+| Tema                               | Cuándo / por qué                                                |
+| ---------------------------------- | --------------------------------------------------------------- |
+| Antivirus de archivos (ClamAV)     | No en esta etapa; ver README "Próximos pasos"                   |
+| WAF                                | Lo cubre la infraestructura delante de la app, no la app        |
+| MFA / segundo factor               | No planificado; la política de contraseñas y el bloqueo mitigan |
+| PIN de fichaje                     | Fase 4                                                          |
+| API keys y cuentas `SERVICE` (n8n) | Fase 6                                                          |
+| Rate limiting distribuido          | Solo si se escala a varias instancias                           |
+| Datos personales (Ley 25.326)      | Fases siguientes, junto con los datos de empleados              |
+
+## Política de retención (supuesto a validar)
+
+> **Supuesto a validar con el cliente.** Se registra también en `docs/reglas-de-negocio.md`.
+
+| Dato                       | Política propuesta                                                                                                                |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Usuarios                   | **No se borran: se desactivan** (`isActive = false`). Se conserva la trazabilidad de quién hizo qué.                              |
+| Auditoría (`AuditLog`)     | Se conserva mientras dure el contrato más el plazo legal aplicable (a definir); no se edita ni se borra desde la app.             |
+| Refresh tokens / sesiones  | Se pueden purgar al vencer (30 días) o al revocarse; no hay obligación de conservarlos.                                           |
+| Tokens de invitación/reset | Se pueden purgar al vencer o usarse; solo se guarda el hash.                                                                      |
+| Contadores de bloqueo      | Se descartan solos a las 24 h sin actividad (no guardan el email).                                                                |
+| Pedido de eliminación      | **Propuesta, no implementada:** anonimizar al usuario (nombre, email) conservando su `id` para la auditoría; no se borra la fila. |
