@@ -8,7 +8,7 @@ import { ACCESS_TOKEN_TTL_SECONDS, signAccessToken } from './jwt.js';
 import type { LoginThrottle } from './login-throttle.js';
 import type { PasswordHasher } from './password-hasher.js';
 import { validatePassword } from './password-policy.js';
-import { REFRESH_TOKEN_TTL_MS, isIdleExpired } from './session-policy.js';
+import { REFRESH_GRACE_SECONDS, REFRESH_TOKEN_TTL_MS, isIdleExpired } from './session-policy.js';
 import { generateToken, hashToken } from './tokens.js';
 
 /**
@@ -32,6 +32,13 @@ export interface Session {
   expiresIn: number;
 }
 
+export interface RefreshResult {
+  accessToken: string;
+  /** Null when the grace period was used: no new refresh token is issued. */
+  refreshToken: string | null;
+  expiresIn: number;
+}
+
 export interface AuthServiceDeps {
   prisma: PrismaClient;
   scopeFor: (organizationId: string) => ScopedPrisma;
@@ -39,12 +46,14 @@ export interface AuthServiceDeps {
   hasher: PasswordHasher;
   throttle: LoginThrottle;
   jwtAccessSecret: string;
+  /** Grace period of a just-rotated refresh token (default REFRESH_GRACE_SECONDS). */
+  refreshGraceSeconds?: number;
   now?: () => Date;
 }
 
 export interface AuthService {
   login(email: string, password: string, client: ClientInfo): Promise<Session & { user: AuthUser }>;
-  refresh(rawToken: string, client: ClientInfo): Promise<Session>;
+  refresh(rawToken: string, client: ClientInfo): Promise<RefreshResult>;
   logout(rawToken: string | undefined, client: ClientInfo): Promise<void>;
   changePassword(input: {
     db: ScopedPrisma;
@@ -61,11 +70,14 @@ const invalidCredentials = () => new AppError(401, 'INVALID_CREDENTIALS', 'Crede
 const invalidSession = (message = 'La sesión no es válida. Iniciá sesión de nuevo.') =>
   new AppError(401, 'INVALID_TOKEN', message);
 
+type RefreshRow = NonNullable<Awaited<ReturnType<PrismaClient['refreshToken']['findUnique']>>>;
+
 const truncate = (value: string | null): string | null => (value ? value.slice(0, 255) : null);
 
 export function createAuthService(deps: AuthServiceDeps): AuthService {
   const { prisma, scopeFor, audit, hasher, throttle, jwtAccessSecret } = deps;
   const now = deps.now ?? (() => new Date());
+  const graceMs = (deps.refreshGraceSeconds ?? REFRESH_GRACE_SECONDS) * 1000;
 
   const toAuthUser = (user: {
     id: string;
@@ -96,11 +108,13 @@ export function createAuthService(deps: AuthServiceDeps): AuthService {
     user: AuthUser,
     familyId: string,
     client: ClientInfo,
+    id?: string,
   ): Promise<{ raw: string; id: string }> {
     const raw = generateToken();
     const issuedAt = now();
     const row = await db.refreshToken.create({
       data: {
+        ...(id ? { id } : {}),
         organizationId: user.organizationId,
         userId: user.id,
         familyId,
@@ -228,59 +242,115 @@ export function createAuthService(deps: AuthServiceDeps): AuthService {
         where: { tokenHash: hashToken(rawToken) },
       });
       if (!stored) throw invalidSession();
-      const presented = stored; // const: stays narrowed inside the closure below
 
-      const db = scopeFor(presented.organizationId);
+      const db = scopeFor(stored.organizationId);
 
-      async function reuseDetected(): Promise<never> {
-        // A rotated token came back: someone holds a stolen copy. Kill the whole session family.
-        await revokeFamily(db, presented.familyId);
+      async function reuseDetected(row: RefreshRow): Promise<never> {
+        // A rotated token came back outside its grace: someone holds a stolen copy. Kill the
+        // whole session family (the successor included).
+        await revokeFamily(db, row.familyId);
         await audit.record({
-          organizationId: presented.organizationId,
-          actorUserId: presented.userId,
+          organizationId: row.organizationId,
+          actorUserId: row.userId,
           action: 'AUTH_REFRESH_REUSE_DETECTED',
           entityType: 'User',
-          entityId: presented.userId,
-          after: { familyId: presented.familyId },
+          entityId: row.userId,
+          after: { familyId: row.familyId },
           ...client,
         });
         throw invalidSession();
       }
 
-      if (presented.revokedAt) {
-        // Rotated tokens carry replacedById; tokens revoked by logout or password change do not.
-        if (presented.replacedById) return reuseDetected();
-        throw invalidSession();
-      }
-      if (presented.expiresAt.getTime() <= now().getTime()) throw invalidSession();
-
-      const found = await db.user.findUnique({ where: { id: presented.userId } });
-      if (!found || !found.isActive) {
-        await revokeFamily(db, presented.familyId);
-        throw invalidSession();
-      }
-
-      const user = toAuthUser(found);
-      if (isIdleExpired(user.role, presented.lastUsedAt, now())) {
-        await revokeFamily(db, presented.familyId);
-        throw invalidSession('Tu sesión expiró por inactividad. Iniciá sesión de nuevo.');
+      /** Active user and the idle rule: the checks shared by the normal and the grace path. */
+      async function activeUserOf(row: RefreshRow): Promise<AuthUser> {
+        const found = await db.user.findUnique({ where: { id: row.userId } });
+        if (!found || !found.isActive) {
+          await revokeFamily(db, row.familyId);
+          throw invalidSession();
+        }
+        const user = toAuthUser(found);
+        if (isIdleExpired(user.role, row.lastUsedAt, now())) {
+          await revokeFamily(db, row.familyId);
+          throw invalidSession('Tu sesión expiró por inactividad. Iniciá sesión de nuevo.');
+        }
+        return user;
       }
 
-      // Claim the token: only one concurrent request can flip revokedAt from null.
+      /**
+       * A ROTATED token (revoked with a successor) shows up again. Within the grace period and
+       * once only it yields a fresh access token for the same session and NOTHING else: no new
+       * refresh token, because the browser already holds the successor from the first response.
+       */
+      async function graceRefresh(row: RefreshRow): Promise<RefreshResult> {
+        if (row.expiresAt.getTime() <= now().getTime()) throw invalidSession();
+
+        const withinGrace =
+          row.revokedAt !== null && now().getTime() - row.revokedAt.getTime() <= graceMs;
+        if (!row.replacedById || row.graceUsedAt !== null || !withinGrace) {
+          return reuseDetected(row);
+        }
+
+        // Revoked by logout, password change or an admin AFTER the rotation: the family is dead
+        // (those revocations leave no successor). Rotation alone never matches this filter.
+        const killed = await db.refreshToken.count({
+          where: { familyId: row.familyId, revokedAt: { not: null }, replacedById: null },
+        });
+        if (killed > 0) return reuseDetected(row);
+
+        const user = await activeUserOf(row);
+
+        // Atomic single use: of two concurrent requests only one flips graceUsedAt.
+        const claimed = await db.refreshToken.updateMany({
+          where: { id: row.id, graceUsedAt: null },
+          data: { graceUsedAt: now() },
+        });
+        if (claimed.count !== 1) return reuseDetected(row);
+
+        await audit.record({
+          organizationId: row.organizationId,
+          actorUserId: row.userId,
+          action: 'AUTH_REFRESH_GRACE_USED',
+          entityType: 'User',
+          entityId: row.userId,
+          after: { familyId: row.familyId },
+          ...client,
+        });
+        return {
+          accessToken: accessTokenFor(user, row.familyId),
+          refreshToken: null,
+          expiresIn: ACCESS_TOKEN_TTL_SECONDS,
+        };
+      }
+
+      if (stored.revokedAt) {
+        // Rotated tokens carry replacedById; tokens revoked by logout, password change or an
+        // admin do not and never get grace.
+        if (!stored.replacedById) throw invalidSession();
+        return graceRefresh(stored);
+      }
+      if (stored.expiresAt.getTime() <= now().getTime()) throw invalidSession();
+
+      const user = await activeUserOf(stored);
+
+      // Claim the token: only one concurrent request can flip revokedAt from null. The successor
+      // id is written in the same statement, so a concurrent request that loses the race already
+      // sees a properly rotated token.
+      const nextId = randomUUID();
       const claimed = await db.refreshToken.updateMany({
-        where: { id: presented.id, revokedAt: null },
-        data: { revokedAt: now() },
+        where: { id: stored.id, revokedAt: null },
+        data: { revokedAt: now(), replacedById: nextId },
       });
-      if (claimed.count !== 1) return reuseDetected();
+      if (claimed.count !== 1) {
+        // Lost the race to a concurrent refresh with the same token (two tabs): evaluate it as a
+        // rotated token, i.e. the grace period decides.
+        const current = await db.refreshToken.findUnique({ where: { id: stored.id } });
+        if (current?.revokedAt && current.replacedById) return graceRefresh(current);
+        throw invalidSession();
+      }
 
-      const next = await issueRefreshToken(db, user, presented.familyId, client);
-      await db.refreshToken.update({
-        where: { id: presented.id },
-        data: { replacedById: next.id },
-      });
-
+      const next = await issueRefreshToken(db, user, stored.familyId, client, nextId);
       return {
-        accessToken: accessTokenFor(user, presented.familyId),
+        accessToken: accessTokenFor(user, stored.familyId),
         refreshToken: next.raw,
         expiresIn: ACCESS_TOKEN_TTL_SECONDS,
       };

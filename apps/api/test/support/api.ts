@@ -22,6 +22,8 @@ export interface TestAppOptions {
   rateLimits?: Partial<AuthConfig['rateLimits']>;
   /** Express `trust proxy` hops (default false, like production without a reverse proxy). */
   trustProxy?: false | number;
+  /** Overrides REFRESH_GRACE_SECONDS (30). */
+  refreshGraceSeconds?: number;
 }
 
 /**
@@ -42,6 +44,9 @@ export function buildTestEnv(options: TestAppOptions = {}): { app: Express; mail
     config: buildAuthConfig({
       jwtAccessSecret: JWT_SECRET,
       loginThrottleSecret: LOGIN_THROTTLE_SECRET,
+      ...(options.refreshGraceSeconds === undefined
+        ? {}
+        : { refreshGraceSeconds: options.refreshGraceSeconds }),
       nodeEnv: options.nodeEnv ?? 'test',
       rateLimits: {
         login: HIGH_LIMIT,

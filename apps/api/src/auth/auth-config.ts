@@ -1,3 +1,5 @@
+import { REFRESH_GRACE_SECONDS } from './session-policy.js';
+
 export interface RateLimitConfig {
   windowMs: number;
   /** Requests allowed per client IP and window. */
@@ -8,6 +10,8 @@ export interface AuthConfig {
   jwtAccessSecret: string;
   /** HMAC key for the login throttle (LOGIN_THROTTLE_SECRET). */
   loginThrottleSecret: string;
+  /** Grace period of a just-rotated refresh token, in seconds (overridable in tests). */
+  refreshGraceSeconds: number;
   /**
    * Secure flag of the refresh cookie. True in production (HTTPS). Local development over
    * http://localhost relies on it being false when NODE_ENV is not production.
@@ -42,11 +46,13 @@ export function buildAuthConfig(options: {
   jwtAccessSecret: string;
   loginThrottleSecret: string;
   nodeEnv: string;
+  refreshGraceSeconds?: number;
   rateLimits?: Partial<AuthConfig['rateLimits']>;
 }): AuthConfig {
   return {
     jwtAccessSecret: options.jwtAccessSecret,
     loginThrottleSecret: options.loginThrottleSecret,
+    refreshGraceSeconds: options.refreshGraceSeconds ?? REFRESH_GRACE_SECONDS,
     secureCookies: options.nodeEnv === 'production',
     rateLimits: { ...DEFAULT_RATE_LIMITS, ...options.rateLimits },
   };

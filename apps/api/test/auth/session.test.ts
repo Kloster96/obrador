@@ -19,6 +19,13 @@ const db = getTestPrisma();
 const HOURS = 60 * 60 * 1000;
 const DAYS = 24 * HOURS;
 
+/** Pretends every rotation happened long enough ago to be outside the refresh grace period. */
+const ageRotations = () =>
+  db.refreshToken.updateMany({
+    where: { replacedById: { not: null } },
+    data: { revokedAt: new Date(Date.now() - 31_000) },
+  });
+
 async function loginRefreshToken(app: ReturnType<typeof buildTestApp>, user: { email: string }) {
   const res = await loginAs(app, user);
   expect(res.status).toBe(200);
@@ -77,6 +84,7 @@ describe('refresh token rotation', () => {
     const { refreshToken: stolen } = await loginRefreshToken(app, user);
     const rotated = await refreshWith(app, stolen);
     const legitimate = cookieValue(rotated, 'refresh_token') as string;
+    await ageRotations(); // outside the 30 s grace period: a replay is reuse
 
     const replay = await refreshWith(app, stolen); // the attacker presents the old token
     expect(replay.status).toBe(401);
@@ -99,6 +107,7 @@ describe('refresh token rotation', () => {
     const { refreshToken: phone } = await loginRefreshToken(app, user);
     const { refreshToken: laptop } = await loginRefreshToken(app, user);
     const rotated = await refreshWith(app, phone);
+    await ageRotations();
     await refreshWith(app, phone); // reuse on the phone family
     void rotated;
     expect((await refreshWith(app, laptop)).status).toBe(200);

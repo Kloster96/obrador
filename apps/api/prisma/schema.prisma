@@ -92,6 +92,8 @@ model RefreshToken {
   userAgent      String?
   createdAt      DateTime  @default(now())
   lastUsedAt     DateTime  @default(now())
+  /// Set when this rotated token was accepted once more inside the grace period (multi-tab refresh).
+  graceUsedAt    DateTime?
 
   organization Organization @relation(fields: [organizationId], references: [id])
   user         User         @relation(fields: [userId], references: [id])

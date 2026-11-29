@@ -4,6 +4,12 @@ import type { Role } from '@obrador/shared';
 export const REFRESH_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 /**
+ * A just-rotated refresh token is accepted ONCE more within this window (multi-tab or concurrent
+ * refresh). It is a safety net, not the design: the frontend must refresh one request at a time.
+ */
+export const REFRESH_GRACE_SECONDS = 30;
+
+/**
  * ADMIN and HSE work on PCs that may be shared: their sessions die after 8 h without a refresh.
  * SUPERVISOR and VIEWER (phone in the field) only have the 30-day token lifetime.
  * The "last use" of a session is the moment its current refresh token was issued.

@@ -74,7 +74,9 @@ export function createAuthRouter({ service, requireAuth, config }: AuthRouterDep
       }
       try {
         const session = await service.refresh(raw, clientInfo(req));
-        setRefreshCookie(res, session.refreshToken);
+        // Null in the grace path: the browser already holds the successor token, so neither set
+        // nor clear the cookie (a second token would fork the session family).
+        if (session.refreshToken !== null) setRefreshCookie(res, session.refreshToken);
         const body: RefreshResponse = {
           accessToken: session.accessToken,
           expiresIn: session.expiresIn,
