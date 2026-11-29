@@ -1,6 +1,10 @@
 import { createApp } from './app.js';
 import { EnvValidationError, loadEnv } from './config/env.js';
 import { createLogger } from './config/logger.js';
+import { buildAuthConfig } from './auth/auth-config.js';
+import { createPasswordHasher, hashProfileFor } from './auth/password-hasher.js';
+import { createApiModule } from './composition.js';
+import { createPrismaClient } from './db/client.js';
 
 function main(): void {
   let env;
@@ -13,8 +17,15 @@ function main(): void {
   }
 
   const logger = createLogger(env.LOG_LEVEL);
+  const prisma = createPrismaClient(env.DATABASE_URL);
+  const api = createApiModule({
+    prisma,
+    config: buildAuthConfig({ jwtAccessSecret: env.JWT_ACCESS_SECRET, nodeEnv: env.NODE_ENV }),
+    hasher: createPasswordHasher(hashProfileFor(env.NODE_ENV)),
+  });
   const app = createApp({
     logger,
+    routes: api.mount,
     webOrigin: env.WEB_ORIGIN,
     requestTimeoutMs: env.REQUEST_TIMEOUT_MS,
   });
@@ -29,7 +40,7 @@ function main(): void {
 
   const shutdown = (signal: string): void => {
     logger.info({ signal }, 'Shutting down');
-    server.close(() => process.exit(0));
+    server.close(() => void prisma.$disconnect().finally(() => process.exit(0)));
   };
   process.on('SIGTERM', () => shutdown('SIGTERM'));
   process.on('SIGINT', () => shutdown('SIGINT'));

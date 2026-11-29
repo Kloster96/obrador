@@ -1,0 +1,43 @@
+export interface RateLimitConfig {
+  windowMs: number;
+  /** Requests allowed per client IP and window. */
+  limit: number;
+}
+
+export interface AuthConfig {
+  jwtAccessSecret: string;
+  /**
+   * Secure flag of the refresh cookie. True in production (HTTPS). Local development over
+   * http://localhost relies on it being false when NODE_ENV is not production.
+   */
+  secureCookies: boolean;
+  rateLimits: {
+    login: RateLimitConfig;
+    refresh: RateLimitConfig;
+    changePassword: RateLimitConfig;
+  };
+}
+
+const FIFTEEN_MINUTES = 15 * 60 * 1000;
+
+/**
+ * Defaults. The store is in-memory, so limits are per API instance (documented limitation:
+ * behind several instances the effective limit is multiplied; a shared store is a later step).
+ */
+export const DEFAULT_RATE_LIMITS: AuthConfig['rateLimits'] = {
+  login: { windowMs: FIFTEEN_MINUTES, limit: 20 },
+  refresh: { windowMs: FIFTEEN_MINUTES, limit: 60 },
+  changePassword: { windowMs: FIFTEEN_MINUTES, limit: 10 },
+};
+
+export function buildAuthConfig(options: {
+  jwtAccessSecret: string;
+  nodeEnv: string;
+  rateLimits?: Partial<AuthConfig['rateLimits']>;
+}): AuthConfig {
+  return {
+    jwtAccessSecret: options.jwtAccessSecret,
+    secureCookies: options.nodeEnv === 'production',
+    rateLimits: { ...DEFAULT_RATE_LIMITS, ...options.rateLimits },
+  };
+}

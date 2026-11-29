@@ -14,6 +14,8 @@ const ALLOWLIST = new Set([
   'db/client.ts', // defines the unscoped client
   'db/scoped-prisma.ts', // builds the scoped client from it
   'server.ts', // composition root: creates the client once and hands out scoped ones
+  'composition.ts', // composition root of the API modules: builds scoped clients from the unscoped one
+  'auth/auth-service.ts', // user-by-email and refresh-token-by-hash lookups before the organization is known
   'audit/audit-service.ts', // audit rows with a null organization (failed login, unknown email)
 ]);
 
@@ -40,7 +42,6 @@ describe('unscoped Prisma client guard', () => {
   it('only lists files that exist (no stale allowlist entries)', () => {
     const existing = new Set(listSources(srcDir).map((file) => relative(srcDir, file)));
     for (const entry of ALLOWLIST) {
-      if (entry === 'server.ts') continue; // wired in a later batch
       expect(existing.has(entry)).toBe(true);
     }
   });
