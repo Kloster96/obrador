@@ -70,6 +70,12 @@ npm test
 npm run build
 ```
 
+## CI
+
+GitHub Actions corre dos jobs en cada push y pull request: `verify` (lint, typecheck, tests con Postgres como service, build y `npm audit --audit-level=high`) y `gitleaks` (busca secretos en todo el historial).
+
+> Por qué gitleaks corre como CLI y no con `gitleaks-action`: la acción arma un rango de commits `antes..después` a partir del evento del push, y en el primer push de una rama ese "antes" no existe (`0000…`), así que `git log` fallaba y escaneaba 0 bytes. El CLI, fijado en la versión 8.24.3 y con checksum verificado, escanea el historial completo y no depende del evento.
+
 ## Próximos pasos (fuera de alcance por ahora)
 
 - Facturación electrónica con ARCA.

@@ -22,6 +22,7 @@ Se actualiza al final de cada fase.
 - **Redacción de logs**: los logs terminan en sistemas ajenos; una contraseña ahí es una filtración.
 - **Healthcheck**: un comando que Docker corre para saber si un servicio está listo, y `depends_on` lo usa para ordenar el arranque.
 - **Idempotencia y HMAC** (se usan en la Fase 6): firmar el mensaje prueba quién lo mandó; el `eventId` evita procesarlo dos veces.
+- **gitleaks como CLI y no como acción**: la acción oficial calcula un rango de commits desde el evento del push. En el primer push de una rama no hay commit anterior, el rango es inválido y el escaneo terminaba en error sin revisar nada ("no leaks found" con 0 bytes escaneados). Un CI en verde que no escaneó nada es peor que uno en rojo, porque da una falsa seguridad. El CLI recorre todo el historial.
 - **Nota técnica**: se fijó TypeScript 5.9 porque `typescript-eslint` todavía no soporta TypeScript 6.1 o superior.
 
 ### Preguntas de entrevista
@@ -32,3 +33,4 @@ Se actualiza al final de cada fase.
 4. **¿Qué hace la validación de entorno al arrancar?** Valida con Zod todas las variables y, si falta alguna, corta con un mensaje claro que lista los nombres (nunca los valores).
 5. **¿Cómo evitás subir secretos al repo?** `.env` ignorado, `.env.example` con placeholders, gitleaks en CI y logs con redacción.
 6. **¿Por qué el storage se usa por la API S3 y no con un SDK propio de un proveedor?** Porque S3 es el estándar de facto: RustFS, MinIO, AWS, Cloudflare R2 o Backblaze lo hablan. Con `@aws-sdk/client-s3`, `S3_ENDPOINT` y `forcePathStyle` el cambio de proveedor es solo configuración. Nos pasó de verdad: MinIO dejó de publicar imágenes y migramos sin tocar código de la app (ADR-003).
+7. **¿Por qué reemplazaron `gitleaks-action` por el CLI?** La acción fallaba en el primer push porque su rango de commits (`antes..después`) era inválido; ese "antes" era `0000…`. El CLI escanea todo el historial, no depende del evento y se fija por versión con checksum. Lección: verificar que un chequeo de seguridad realmente escanea, no solo que termine en verde.
