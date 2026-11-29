@@ -1,10 +1,17 @@
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import request from 'supertest';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { createAdmin, parseCreateAdminArgs } from '../../src/scripts/create-admin.js';
 import { hashToken } from '../../src/auth/tokens.js';
 import { buildTestApp, loginAs } from '../support/api.js';
 import { createTestUser } from '../support/auth-helpers.js';
-import { disconnectTestPrisma, getTestPrisma, resetDatabase } from '../support/test-db.js';
+import {
+  assertTestDatabaseUrl,
+  disconnectTestPrisma,
+  getTestPrisma,
+  resetDatabase,
+} from '../support/test-db.js';
 
 const db = getTestPrisma();
 const WEB = 'http://web.test';
@@ -121,5 +128,77 @@ describe('parseCreateAdminArgs', () => {
     expect(() =>
       parseCreateAdminArgs(argv.map((a) => (a === '30-12345678-9' ? '123' : a))),
     ).toThrow(/cuit/i);
+  });
+});
+
+describe('create-admin CLI wrapper (real process, test database)', () => {
+  beforeEach(resetDatabase);
+
+  const script = fileURLToPath(new URL('../../src/scripts/create-admin.ts', import.meta.url));
+  const cwd = fileURLToPath(new URL('../..', import.meta.url));
+
+  /** Synthetic environment: never the developer's .env, and always the TEST database. */
+  const childEnv = (): NodeJS.ProcessEnv => ({
+    PATH: process.env.PATH,
+    NODE_ENV: 'test',
+    DATABASE_URL: assertTestDatabaseUrl(process.env.DATABASE_URL),
+    S3_ENDPOINT: 'http://localhost:9000',
+    S3_ACCESS_KEY: 'test-access-key',
+    S3_SECRET_KEY: 'test-secret-key-123',
+    S3_BUCKET: 'test-bucket',
+    N8N_WEBHOOK_BASE_URL: 'http://localhost:5678',
+    N8N_WEBHOOK_HMAC_SECRET: 'x'.repeat(40),
+    JWT_ACCESS_SECRET: 'a'.repeat(40),
+    JWT_REFRESH_SECRET: 'b'.repeat(40),
+    LOGIN_THROTTLE_SECRET: 'c'.repeat(40),
+    WEB_BASE_URL: WEB,
+  });
+
+  const run = (args: string[]) =>
+    spawnSync(process.execPath, ['--import', 'tsx', script, ...args], {
+      cwd,
+      env: childEnv(),
+      encoding: 'utf8',
+      timeout: 60_000,
+    });
+
+  const goodArgs = [
+    '--org-name',
+    'Montajes del Sur S.R.L.',
+    '--cuit',
+    '30-12345678-9',
+    '--email',
+    'cli.admin@example.test',
+    '--first-name',
+    'Mariana',
+    '--last-name',
+    'Quiroga',
+  ];
+
+  it('usage error: exits 1 with the offending flag and writes nothing', async () => {
+    const result = run(['--org-name', 'Solo Nombre']);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('--cuit is required');
+    expect(result.stderr).toContain('Uso:');
+    expect(await db.organization.count()).toBe(0);
+  });
+
+  it('success: creates the organization and ADMIN, prints the link once, no token stored raw', async () => {
+    const result = run(goodArgs);
+    expect(result.status).toBe(0);
+    const link = /(http:\/\/web\.test\/aceptar-invitacion\?token=[A-Za-z0-9_-]{43})/.exec(
+      result.stdout,
+    )?.[1];
+    expect(link).toBeDefined();
+    const token = new URL(link!).searchParams.get('token')!;
+    const user = await db.user.findUniqueOrThrow({ where: { email: 'cli.admin@example.test' } });
+    expect(user).toMatchObject({ role: 'ADMIN', passwordHash: null });
+    const stored = await db.userToken.findFirstOrThrow({ where: { userId: user.id } });
+    expect(stored.tokenHash).toBe(hashToken(token));
+
+    // A second run with the same email refuses and exits non-zero.
+    const again = run(goodArgs);
+    expect(again.status).toBe(1);
+    expect(again.stderr).toContain('Ya existe un usuario');
   });
 });
