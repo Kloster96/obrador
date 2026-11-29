@@ -11,3 +11,9 @@
   3. `docker compose --env-file .env -f infra/docker-compose.yml up -d --wait`.
 
 **Por qué el `down -v` antes:** Postgres fija la contraseña al inicializar el volumen. Si cambiás `POSTGRES_PASSWORD` con el volumen existente, la base sigue con la contraseña vieja y la app no puede conectarse. Con n8n pasa algo parecido: cambiar `N8N_ENCRYPTION_KEY` deja ilegibles las credenciales ya guardadas. Hoy el `.env` tiene los valores de ejemplo de `.env.example`, así que el stack actual es solo para desarrollo local y no tiene datos que perder.
+
+## Reevaluar más adelante
+
+- [ ] **TypeScript 6.1 o superior**: hoy está fijado en `~5.9.3` porque `typescript-eslint` no lo soporta. Dependabot ignora las versiones major de `typescript` (ver `.github/dependabot.yml`; el PR #4, que subía a 7.0.2, se cerró por esto).
+  - Cuándo: cuando `typescript-eslint` declare soporte para TypeScript 6.1 o superior en su `peerDependencies`.
+  - Cómo: subir TypeScript en una rama, correr `npm run lint && npm run typecheck && npm test && npm run build`, y recién ahí sacar el `ignore` de `dependabot.yml`.
