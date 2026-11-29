@@ -12,6 +12,20 @@ const originSchema = z
     'must be an origin (scheme://host[:port], no path)',
   );
 
+/**
+ * Express `trust proxy` as a number of trusted hops. "false" (default) ignores X-Forwarded-For;
+ * "1" trusts exactly one proxy (Caddy). "true" is deliberately NOT accepted: it trusts every hop
+ * of X-Forwarded-For, which any client can spoof to dodge rate limits and forge audit IPs.
+ */
+const trustProxySchema = z
+  .string()
+  .default('false')
+  .refine(
+    (value) => /^(false|[1-9]\d{0,2})$/.test(value),
+    'must be "false" or a positive integer (number of trusted proxy hops, e.g. 1 behind Caddy); "true" is not accepted because it trusts every X-Forwarded-For hop',
+  )
+  .transform((value): false | number => (value === 'false' ? false : Number(value)));
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']),
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
@@ -21,6 +35,8 @@ const envSchema = z.object({
   WEB_ORIGIN: originSchema.default('http://localhost:5173'),
   /** Base URL used to build links inside emails (invitations, password recovery). */
   WEB_BASE_URL: originSchema.default('http://localhost:5173'),
+  /** Number of reverse proxies in front of the API (see trustProxySchema). */
+  TRUST_PROXY: trustProxySchema,
   /** Requests running longer than this are aborted with 503. */
   REQUEST_TIMEOUT_MS: z.coerce.number().int().min(1000).max(300_000).default(30_000),
 

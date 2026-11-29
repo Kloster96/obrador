@@ -11,6 +11,11 @@ export interface AppOptions {
   /** Browser origin allowed by CORS. */
   webOrigin?: string;
   requestTimeoutMs?: number;
+  /**
+   * Express `trust proxy`: false (default) ignores X-Forwarded-For, a number trusts that many
+   * proxy hops (1 behind Caddy). `req.ip`, the rate limiter and the audit log all follow it.
+   */
+  trustProxy?: false | number;
   /** Mounts API routes before the 404 and error handlers. */
   routes?: (app: Express) => void;
 }
@@ -20,11 +25,13 @@ export function createApp({
   logger,
   webOrigin = 'http://localhost:5173',
   requestTimeoutMs = 30_000,
+  trustProxy = false,
   routes,
 }: AppOptions): Express {
   const app = express();
 
   app.disable('x-powered-by');
+  app.set('trust proxy', trustProxy);
   app.use(requestContext(logger));
   app.use(...securityHeaders());
   app.use(corsPolicy(webOrigin));

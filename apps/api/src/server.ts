@@ -36,6 +36,7 @@ function main(): void {
     routes: api.mount,
     webOrigin: env.WEB_ORIGIN,
     requestTimeoutMs: env.REQUEST_TIMEOUT_MS,
+    trustProxy: env.TRUST_PROXY,
   });
 
   const server = app.listen(env.PORT, () => {

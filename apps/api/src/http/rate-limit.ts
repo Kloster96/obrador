@@ -10,6 +10,11 @@ export function limiter({ windowMs, limit }: RateLimitConfig): RequestHandler {
     limit,
     standardHeaders: 'draft-7',
     legacyHeaders: false,
+    // express-rate-limit logs an error when X-Forwarded-For arrives while `trust proxy` is false.
+    // That is the intended behavior (the header is ignored, not trusted), and any client could
+    // trigger the log line at will, so the check is off. Misconfiguration is covered by
+    // TRUST_PROXY being explicit in the env schema and the deployment checklist.
+    validate: { xForwardedForHeader: false },
     handler: (_req, _res, next) =>
       next(
         new AppError(

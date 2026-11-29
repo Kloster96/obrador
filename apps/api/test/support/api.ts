@@ -20,6 +20,8 @@ export interface TestAppOptions {
   /** Defaults to "test"; use "production" to check the Secure cookie flag. */
   nodeEnv?: string;
   rateLimits?: Partial<AuthConfig['rateLimits']>;
+  /** Express `trust proxy` hops (default false, like production without a reverse proxy). */
+  trustProxy?: false | number;
 }
 
 /**
@@ -54,6 +56,7 @@ export function buildTestEnv(options: TestAppOptions = {}): { app: Express; mail
   });
   const app = createApp({
     logger: createLogger('silent'),
+    ...(options.trustProxy === undefined ? {} : { trustProxy: options.trustProxy }),
     routes(app) {
       api.mount(app);
       app.get(
