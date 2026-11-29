@@ -1,6 +1,6 @@
 # Obrador
 
-> Sistema de gestión para contratistas industriales. **Estado: Fase 0 (base del proyecto), en construcción.**
+> Sistema de gestión para contratistas industriales. **Estado: Fase 1 (autenticación y seguridad base) completa; en construcción.**
 
 ## El problema
 
@@ -10,15 +10,15 @@ Obrador digitaliza partes, documentación y certificaciones, y automatiza avisos
 
 ## Stack
 
-| Capa                 | Tecnología                                                         |
-| -------------------- | ------------------------------------------------------------------ |
-| Monorepo             | npm workspaces, TypeScript `strict`                                |
-| Backend              | Node.js + Express, Zod, pino (Prisma + PostgreSQL desde la Fase 1) |
-| Frontend             | React + Vite + Tailwind (PWA, mobile-first)                        |
-| Archivos             | S3-compatible (RustFS), bucket privado                             |
-| Automatización       | n8n autohosteado, con su propio PostgreSQL                         |
-| Emails de desarrollo | Mailpit                                                            |
-| Calidad              | ESLint, Prettier, Vitest, Supertest, GitHub Actions, gitleaks      |
+| Capa                 | Tecnología                                                    |
+| -------------------- | ------------------------------------------------------------- |
+| Monorepo             | npm workspaces, TypeScript `strict`                           |
+| Backend              | Node.js + Express, Zod, pino, Prisma + PostgreSQL             |
+| Frontend             | React + Vite + Tailwind (PWA, mobile-first)                   |
+| Archivos             | S3-compatible (RustFS), bucket privado                        |
+| Automatización       | n8n autohosteado, con su propio PostgreSQL                    |
+| Emails de desarrollo | Mailpit                                                       |
+| Calidad              | ESLint, Prettier, Vitest, Supertest, GitHub Actions, gitleaks |
 
 ## Estructura
 
@@ -31,14 +31,15 @@ n8n/workflows/   Workflows exportados (sin credenciales)
 docs/            ADRs, seguridad, reglas de negocio, guía de aprendizaje
 ```
 
-## Quickstart (en construcción)
+## Quickstart
 
-> Todavía no hay seed ni datos demo. Hoy se levanta la infraestructura y la API con `/health`.
+> Todavía no hay seed ni datos demo. Hoy hay infraestructura, autenticación, usuarios y sesiones (ver [docs/api.md](docs/api.md)).
 
 ```bash
 infra/scripts/generate-env.sh     # crea .env con secretos aleatorios (no pisa uno existente)
 npm install
 docker compose --env-file .env -f infra/docker-compose.yml up -d
+npm run db:deploy -w @obrador/api # aplica las migraciones a la base de la app
 npm run dev -w @obrador/api       # API en http://localhost:4000/health
 npm run dev -w @obrador/web       # Web en http://localhost:5173
 
@@ -46,6 +47,22 @@ npm run dev -w @obrador/web       # Web en http://localhost:5173
 npm run create-admin -w @obrador/api -- --org-name "Montajes del Sur S.R.L." --cuit 30-12345678-9 \
   --email admin@example.com --first-name Mariana --last-name Quiroga
 ```
+
+El enlace de invitación (72 h, un solo uso) se abre en el navegador para elegir la contraseña. Los mails de invitación y de recuperación de contraseña se pueden leer en Mailpit: <http://localhost:8025>.
+
+> `LOGIN_THROTTLE_SECRET` es obligatorio. Si tu `.env` es anterior a la Fase 1, agregalo (`openssl rand -hex 32`); ver [docs/checklist-pendientes.md](docs/checklist-pendientes.md).
+
+### Variables de entorno nuevas (Fase 1)
+
+| Variable                  | Obligatoria      | Por defecto                        | Para qué sirve                                                                                        |
+| ------------------------- | ---------------- | ---------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `LOGIN_THROTTLE_SECRET`   | **Sí (secreto)** | —                                  | Clave del HMAC del bloqueo de login. Mínimo 32 caracteres; nunca la subas al repo.                    |
+| `TRUST_PROXY`             | No               | `false`                            | Proxies de confianza delante de la API: `false` o un entero (`1` detrás de Caddy). `true` se rechaza. |
+| `WEB_ORIGIN`              | No               | `http://localhost:5173`            | Único origen que CORS permite.                                                                        |
+| `WEB_BASE_URL`            | No               | `http://localhost:5173`            | Base de los enlaces de los emails.                                                                    |
+| `SMTP_HOST` / `SMTP_PORT` | No               | `localhost` / `1025`               | Servidor de correo (Mailpit en desarrollo).                                                           |
+| `MAIL_FROM`               | No               | `Obrador <no-reply@obrador.local>` | Remitente de los emails.                                                                              |
+| `REQUEST_TIMEOUT_MS`      | No               | `30000`                            | Tiempo máximo de un request.                                                                          |
 
 Para ver si quedó todo sano:
 
@@ -76,11 +93,19 @@ Todo escucha solo en `127.0.0.1`.
 ## Cómo correr los tests
 
 ```bash
+npm run format:check
 npm run lint
 npm run typecheck
-npm test
+npm test                                 # necesita Postgres levantado y DATABASE_URL en .env
+npm run test:coverage -w @obrador/api    # con cobertura
 npm run build
 ```
+
+Los tests de la API usan una base **aparte**, `obrador_test`: el setup global la crea (si el usuario puede crear bases) y le aplica las migraciones. Nunca corren contra la base de desarrollo `obrador`.
+
+## Documentación
+
+[Seguridad](docs/seguridad.md) · [API](docs/api.md) · [Reglas de negocio](docs/reglas-de-negocio.md) · [Guía de aprendizaje](docs/guia-de-aprendizaje.md) · ADRs en `docs/adr/`.
 
 ## CI
 
@@ -99,4 +124,4 @@ GitHub Actions corre dos jobs en cada push y pull request: `verify` (lint, typec
 
 ## Summary in English
 
-Obrador is a portfolio-grade system for industrial contractors in Bahía Blanca, Argentina. It replaces paper/Excel daily timesheets with a mobile-first PWA, tracks per-employee documents and client eligibility, generates monthly hour certifications, and uses self-hosted n8n for automations (expiry alerts, reminders, certification delivery). Stack: TypeScript monorepo, Express, Prisma + PostgreSQL, React + Vite + Tailwind, S3-compatible storage (RustFS), n8n, Docker Compose, GitHub Actions. Business logic lives in the backend; n8n only orchestrates. Currently at Phase 0: monorepo, tooling, CI and local infrastructure are in place. Docs are in Spanish; code is in English.
+Obrador is a portfolio-grade system for industrial contractors in Bahía Blanca, Argentina. It replaces paper/Excel daily timesheets with a mobile-first PWA, tracks per-employee documents and client eligibility, generates monthly hour certifications, and uses self-hosted n8n for automations (expiry alerts, reminders, certification delivery). Stack: TypeScript monorepo, Express, Prisma + PostgreSQL, React + Vite + Tailwind, S3-compatible storage (RustFS), n8n, Docker Compose, GitHub Actions. Business logic lives in the backend; n8n only orchestrates. Currently at Phase 1: on top of the Phase 0 base (monorepo, tooling, CI, local infrastructure) the API has authentication (short-lived JWT, rotating refresh tokens with reuse detection, argon2id, HMAC-keyed login lockout), role-based permissions, organization isolation through a scoped Prisma client, invitations and password recovery by single-use links (emails readable in Mailpit), session management, an audit log, and a `create-admin` bootstrap script. New required secret: `LOGIN_THROTTLE_SECRET`. Docs are in Spanish; code is in English.
