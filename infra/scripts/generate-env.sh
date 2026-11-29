@@ -123,4 +123,4 @@ chmod 600 "$OUTPUT"
 trap - EXIT
 
 echo "Generated $OUTPUT with new random secrets (not printed)."
-echo "Next: docker compose --env-file .env -f infra/docker-compose.yml up -d --wait"
+echo "Next: docker compose --env-file .env -f infra/docker-compose.yml up -d"

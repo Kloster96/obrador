@@ -43,6 +43,14 @@ npm run dev -w @obrador/api       # API en http://localhost:4000/health
 npm run dev -w @obrador/web       # Web en http://localhost:5173
 ```
 
+Para ver si quedó todo sano:
+
+```bash
+docker compose --env-file .env -f infra/docker-compose.yml ps
+```
+
+Tienen que aparecer Postgres, n8n-db, RustFS, n8n y Mailpit en `healthy`. `s3-init` es un job que crea el bucket y termina, así que figura como `Exited (0)`: es lo correcto. Por eso no se usa `up --wait`: Compose espera que todos los contenedores sigan corriendo y toma ese `exit 0` como un error (devuelve código 1 aunque todo esté bien).
+
 ### Puertos
 
 Todo escucha solo en `127.0.0.1`.
