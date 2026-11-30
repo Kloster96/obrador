@@ -10,10 +10,11 @@ export interface FailureState {
 }
 
 /**
- * State to persist after a failed login, given the counter ALREADY incremented for this failure
- * (the database does the increment atomically so parallel guesses cannot skip the threshold).
- * On the 5th consecutive failure the key locks for 15 minutes and the counter restarts, so
- * the user gets a fresh set of attempts when the lock expires. A successful login resets it to 0.
+ * State to persist after a failed login, given the number of the attempt that failed. Attempts
+ * are numbered when they are RESERVED, before the password check (atomic conditional increment
+ * in login-throttle.ts), so parallel guesses can neither skip the threshold nor get more than 5
+ * password checks. The failure of the 5th attempt locks the key for 15 minutes and restarts the
+ * counter, so the user gets a fresh set of attempts when the lock expires. Success deletes it.
  */
 export function evaluateFailure(attemptsAfterFailure: number, now: Date): FailureState {
   if (attemptsAfterFailure < MAX_FAILED_ATTEMPTS) {

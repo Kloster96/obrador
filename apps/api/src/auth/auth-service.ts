@@ -152,16 +152,17 @@ export function createAuthService(deps: AuthServiceDeps): AuthService {
   }
 
   /**
-   * Counts a failed attempt for the (normalized) email, whether or not it belongs to a user, so
-   * the response sequence is identical for both. The 5th failure still answers 401; from then on
-   * every attempt answers 423 until the lock expires.
+   * Records the failure of a reserved attempt for the (normalized) email, whether or not it
+   * belongs to a user, so the response sequence is identical for both. The 5th failure still
+   * answers 401; from then on every attempt answers 423 until the lock expires.
    */
   async function registerFailedAttempt(
     org: { organizationId: string | null; entityId: string },
     email: string,
+    attempt: number,
     client: ClientInfo,
   ) {
-    const result = await throttle.registerFailure(email);
+    const result = await throttle.registerFailure(email, attempt);
     if (!result.locked) return;
     await audit.record({
       organizationId: org.organizationId,
@@ -180,40 +181,40 @@ export function createAuthService(deps: AuthServiceDeps): AuthService {
         ? { organizationId: found.organizationId, entityId: found.id }
         : { organizationId: null, entityId: 'unknown' };
 
-      // Same answer for every email while locked (existing or not, right password or not).
-      if (await throttle.isLocked(email)) {
-        await hasher.verifyDummy(password); // keeps the cost of this path like the others
+      const locked = async (): Promise<never> => {
         await auditLoginFailure(subject.organizationId, subject.entityId, email, 'locked', client);
         throw new AppError(
           423,
           'ACCOUNT_LOCKED',
           'Demasiados intentos fallidos. Probá de nuevo en 15 minutos o recuperá tu contraseña.',
         );
+      };
+
+      // Reserve the attempt BEFORE checking the password. Same answer for every email while
+      // locked or while 5 attempts are already in flight (existing or not, right password or not).
+      const reservation = await throttle.reserveAttempt(email);
+      if (!reservation.allowed) {
+        await hasher.verifyDummy(password); // keeps the cost of this path like the others
+        return locked();
       }
+      const failed = async (reason: string): Promise<never> => {
+        await auditLoginFailure(subject.organizationId, subject.entityId, email, reason, client);
+        await registerFailedAttempt(subject, email, reservation.attempt, client);
+        throw invalidCredentials();
+      };
 
       if (!found || !found.isActive || !found.passwordHash) {
         await hasher.verifyDummy(password); // same cost as a real check: timing reveals nothing
-        const reason = !found ? 'unknown_email' : found.isActive ? 'no_password' : 'inactive';
-        await auditLoginFailure(subject.organizationId, subject.entityId, email, reason, client);
-        await registerFailedAttempt(subject, email, client);
-        throw invalidCredentials();
+        return failed(!found ? 'unknown_email' : found.isActive ? 'no_password' : 'inactive');
       }
 
       const db = scopeFor(found.organizationId);
 
-      if (!(await hasher.verify(found.passwordHash, password))) {
-        await auditLoginFailure(
-          subject.organizationId,
-          subject.entityId,
-          email,
-          'wrong_password',
-          client,
-        );
-        await registerFailedAttempt(subject, email, client);
-        throw invalidCredentials();
-      }
+      if (!(await hasher.verify(found.passwordHash, password))) return failed('wrong_password');
 
-      await throttle.clear(email);
+      // A concurrent failure may have locked the key while this password was being checked: a
+      // correct guess inside a burst must not log in.
+      if (!(await throttle.clearUnlessLocked(email))) return locked();
       await db.user.update({ where: { id: found.id }, data: { lastLoginAt: now() } });
 
       const user = toAuthUser(found);

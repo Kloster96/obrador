@@ -139,6 +139,7 @@ Cada ítem dice qué se decidió, por qué y cómo se mitiga.
 ### b) Bloqueo de login por intentos
 
 - **Diseño:** la clave es `HMAC-SHA256(LOGIN_THROTTLE_SECRET, email normalizado)`. La tabla `LoginThrottle` nunca guarda el email. **5 fallos seguidos bloquean 15 min** y devuelven `423 ACCOUNT_LOCKED` con **la misma respuesta** para emails existentes y no existentes (también para usuarios inactivos o sin activar), así el bloqueo no revela qué cuentas existen.
+- **Ráfagas en paralelo:** cada intento **reserva su lugar antes** de verificar la contraseña (un incremento condicional y atómico en la base). Con 5 intentos ya en curso o con la cuenta bloqueada, el resto recibe `423` de inmediato. Así una ráfaga de N intentos simultáneos verifica como máximo 5 contraseñas, y una contraseña correcta cuya verificación termina después de que otro intento fallido bloqueó la cuenta tampoco inicia sesión.
 - **Límite conocido:** quien conozca un email puede bloquear esa cuenta a propósito (5 intentos fallidos, 15 min, repetible).
 - **Por qué no clave por IP:** no frena un ataque distribuido y castiga a quienes comparten una IP (NAT de una planta).
 - **Mitigaciones:** la recuperación de contraseña **funciona estando bloqueado** (y completarla desbloquea), un ADMIN puede desbloquear (`POST /api/users/:id/unlock`) y el login tiene rate limit por IP (20 cada 15 min).

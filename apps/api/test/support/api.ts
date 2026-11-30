@@ -4,6 +4,7 @@ import { createApp } from '../../src/app.js';
 import { buildAuthConfig, type AuthConfig } from '../../src/auth/auth-config.js';
 import { requirePermission } from '../../src/auth/guards.js';
 import { createApiModule } from '../../src/composition.js';
+import type { PasswordHasher } from '../../src/auth/password-hasher.js';
 import { createLogger } from '../../src/config/logger.js';
 import { createFakeMailer, type FakeMailer } from '../../src/mail/fake-mailer.js';
 import { tokenFromText } from '../../src/mail/templates.js';
@@ -24,6 +25,8 @@ export interface TestAppOptions {
   trustProxy?: false | number;
   /** Overrides REFRESH_GRACE_SECONDS (30). */
   refreshGraceSeconds?: number;
+  /** Replaces the light test hasher (e.g. to count or gate password verifications). */
+  hasher?: PasswordHasher;
 }
 
 /**
@@ -37,7 +40,7 @@ export function buildTestEnv(options: TestAppOptions = {}): { app: Express; mail
   const mailer = createFakeMailer();
   const api = createApiModule({
     prisma: getTestPrisma(),
-    hasher: testHasher,
+    hasher: options.hasher ?? testHasher,
     mailer,
     webBaseUrl: TEST_WEB_BASE_URL,
     logger: createLogger('silent'),

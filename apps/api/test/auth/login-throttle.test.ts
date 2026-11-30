@@ -2,7 +2,8 @@ import { createHash, createHmac } from 'node:crypto';
 import request from 'supertest';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { LOCKOUT_MINUTES } from '../../src/auth/lockout.js';
-import { createTestUser } from '../support/auth-helpers.js';
+import type { PasswordHasher } from '../../src/auth/password-hasher.js';
+import { TEST_PASSWORD, createTestUser, testHasher } from '../support/auth-helpers.js';
 import {
   LOGIN_THROTTLE_SECRET,
   buildTestApp,
@@ -162,6 +163,102 @@ describe('login throttle (does not reveal whether an account exists)', () => {
     expect(ids).not.toContain(stale.id);
     expect(ids).toContain(lockedStill.id);
     expect(ids).toHaveLength(2); // the locked one + the fresh row for GHOST
+  });
+});
+
+describe('login throttle under parallel guesses', () => {
+  beforeEach(resetDatabase);
+
+  /** The test hasher, counting real verifications and holding `held` ones until `release()`. */
+  function gatedHasher(held: string = WRONG) {
+    let open!: () => void;
+    const gate = new Promise<void>((resolve) => (open = resolve));
+    let fifth!: () => void;
+    const fiveStarted = new Promise<void>((resolve) => (fifth = resolve));
+    const counts = { verify: 0 };
+    const hasher: PasswordHasher = {
+      hash: (pw) => testHasher.hash(pw),
+      verifyDummy: (pw) => testHasher.verifyDummy(pw),
+      async verify(hash, pw) {
+        counts.verify++;
+        if (counts.verify === 5) fifth();
+        if (pw === held) await gate; // other passwords are never held back
+        return testHasher.verify(hash, pw);
+      },
+    };
+    return { hasher, counts, fiveStarted, release: () => open() };
+  }
+
+  it('evaluates at most 5 passwords in a burst and rejects a correct guess sent after them with 423', async () => {
+    const { hasher, counts, fiveStarted, release } = gatedHasher();
+    const app = buildTestApp({ hasher });
+    const user = await createTestUser(db, { label: 'ana' });
+
+    // 19 wrong guesses in flight at once. With check-then-act all of them would reach verify().
+    const wrong = Array.from({ length: 19 }, () => loginAs(app, user, WRONG).then((r) => r));
+    await fiveStarted; // five password checks are running (and held)
+    const correct = await loginAs(app, user); // the right password, after the 5th wrong guess
+    release();
+    const results = await Promise.all(wrong);
+
+    expect(correct.status).toBe(423);
+    expect(correct.body.error.code).toBe('ACCOUNT_LOCKED');
+    expect(cookieValue(correct, 'refresh_token')).toBeUndefined();
+    expect(counts.verify).toBe(5);
+    expect(results.filter((r) => r.status === 401)).toHaveLength(5);
+    expect(results.filter((r) => r.status === 423)).toHaveLength(14);
+    expect(await db.refreshToken.count()).toBe(0);
+    // The burst left the key locked.
+    expect((await loginAs(app, user)).status).toBe(423);
+  });
+
+  it('does not log in a correct guess whose check finished after a concurrent failure locked the key', async () => {
+    const { hasher, counts, release } = gatedHasher(TEST_PASSWORD);
+    const app = buildTestApp({ hasher });
+    const user = await createTestUser(db, { label: 'ana' });
+
+    const correct = loginAs(app, user).then((r) => r); // takes slot 1, its check is held
+    while (counts.verify < 1) await new Promise((resolve) => setImmediate(resolve));
+    for (let i = 0; i < 4; i++) expect((await loginAs(app, user, WRONG)).status).toBe(401);
+    expect(await db.loginThrottle.findFirstOrThrow()).toMatchObject({
+      lockedUntil: expect.any(Date),
+    });
+    release();
+
+    const res = await correct;
+    expect(res.status).toBe(423);
+    expect(cookieValue(res, 'refresh_token')).toBeUndefined();
+    expect(await db.refreshToken.count()).toBe(0);
+  });
+
+  it('frees slots left taken by attempts that never finished (no lock was set)', async () => {
+    const app = buildTestApp();
+    const user = await createTestUser(db, { label: 'ana' });
+    const keyHash = createHmac('sha256', LOGIN_THROTTLE_SECRET).update(user.email).digest('hex');
+    await db.loginThrottle.create({ data: { keyHash, failedAttempts: 5 } });
+    expect((await loginAs(app, user, WRONG)).status).toBe(423); // 5 attempts could be in flight
+
+    const old = new Date(Date.now() - 2 * 60 * 1000);
+    await db.$executeRaw`UPDATE "LoginThrottle" SET "updatedAt" = ${old}`;
+    expect((await loginAs(app, user, WRONG)).status).toBe(401);
+    expect((await db.loginThrottle.findFirstOrThrow()).failedAttempts).toBe(1);
+  });
+
+  it('answers a burst for an unknown email exactly like one for an existing email', async () => {
+    const app = buildTestApp();
+    const user = await createTestUser(db, { label: 'ana' });
+    const burst = async (email: string) => {
+      const out = await Promise.all(Array.from({ length: 20 }, () => attempt(app, email, WRONG)));
+      return out
+        .map(observable)
+        .map((o) => JSON.stringify(o))
+        .sort();
+    };
+    const known = await burst(user.email);
+    const unknown = await burst(GHOST);
+    expect(unknown).toEqual(known);
+    expect(known.filter((o) => o.includes('"status":401'))).toHaveLength(5);
+    expect(known.filter((o) => o.includes('"status":423'))).toHaveLength(15);
   });
 });
 
