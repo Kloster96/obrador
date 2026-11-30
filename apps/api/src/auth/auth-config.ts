@@ -24,6 +24,8 @@ export interface AuthConfig {
     acceptInvite: RateLimitConfig;
     forgotPassword: RateLimitConfig;
     resetPassword: RateLimitConfig;
+    /** POST /api/users, keyed by the authenticated user (not by IP). */
+    createUser: RateLimitConfig;
   };
 }
 
@@ -40,6 +42,8 @@ export const DEFAULT_RATE_LIMITS: AuthConfig['rateLimits'] = {
   acceptInvite: { windowMs: FIFTEEN_MINUTES, limit: 10 },
   forgotPassword: { windowMs: FIFTEEN_MINUTES, limit: 5 },
   resetPassword: { windowMs: FIFTEEN_MINUTES, limit: 10 },
+  // Generous for real onboarding, low enough to make email probing slow and visible.
+  createUser: { windowMs: 60 * 60 * 1000, limit: 30 },
 };
 
 export function buildAuthConfig(options: {

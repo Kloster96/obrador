@@ -103,8 +103,11 @@ export function createUserAdminService(deps: UserAdminDeps): UserAdminService {
           },
         });
       } catch (err) {
-        // Same answer whether the email exists here or in another organization.
+        // Emails are globally unique, so this 409 DOES reveal that the email is registered in
+        // some organization (documented trade-off in docs/seguridad.md). The message does not
+        // say where, the attempt is audited without the email, and the route is rate limited.
         if (isUniqueViolation(err)) {
+          await record(ctx, 'AUTH_USER_CREATE_CONFLICT', 'unknown');
           throw new AppError(409, 'CONFLICT', 'No pudimos crear el usuario con esos datos.');
         }
         throw err;

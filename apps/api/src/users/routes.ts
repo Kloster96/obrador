@@ -9,7 +9,9 @@ import {
   type UpdateUserBody,
 } from '@obrador/shared';
 import { requireAuthContext, requirePermission } from '../auth/guards.js';
+import type { AuthConfig } from '../auth/auth-config.js';
 import { clientInfo } from '../http/client-info.js';
+import { limiter } from '../http/rate-limit.js';
 import { validate } from '../http/validate.js';
 import type { SessionService } from './session-service.js';
 import type { AdminContext, UserAdminService } from './user-admin-service.js';
@@ -18,14 +20,24 @@ export interface UsersRouterDeps {
   users: UserAdminService;
   sessions: SessionService;
   requireAuth: RequestHandler;
+  config: AuthConfig;
 }
 
 /**
  * Users (ADMIN) and own-session routes. Full paths; every route is
  * requireAuth -> requirePermission(action) -> validate -> handler.
  */
-export function createUsersRouter({ users, sessions, requireAuth }: UsersRouterDeps): Router {
+export function createUsersRouter({
+  users,
+  sessions,
+  requireAuth,
+  config,
+}: UsersRouterDeps): Router {
   const router = Router();
+  // Per authenticated user (it runs after requireAuth), so admins behind one NAT do not share it.
+  const createUserLimit = limiter(config.rateLimits.createUser, {
+    keyGenerator: (req) => `user:${requireAuthContext(req).auth.user.id}`,
+  });
 
   const adminCtx = (
     req: Parameters<typeof requireAuthContext>[0] & Parameters<typeof clientInfo>[0],
@@ -73,6 +85,7 @@ export function createUsersRouter({ users, sessions, requireAuth }: UsersRouterD
     '/api/users',
     requireAuth,
     requirePermission('users.create'),
+    createUserLimit,
     validate({ body: createUserBodySchema }),
     async (req, res) => {
       const result = await users.create(adminCtx(req), req.validated.body as CreateUserBody);

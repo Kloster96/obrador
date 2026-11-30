@@ -1,13 +1,20 @@
-import type { RequestHandler } from 'express';
+import type { Request, RequestHandler } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import type { RateLimitConfig } from '../auth/auth-config.js';
 import { AppError } from './errors.js';
 
-/** In-memory (per-instance) rate limiter answering with the uniform error shape. */
-export function limiter({ windowMs, limit }: RateLimitConfig): RequestHandler {
+/**
+ * In-memory (per-instance) rate limiter answering with the uniform error shape. Keyed by client IP
+ * unless `keyGenerator` is given (e.g. the authenticated user id).
+ */
+export function limiter(
+  { windowMs, limit }: RateLimitConfig,
+  options: { keyGenerator?: (req: Request) => string } = {},
+): RequestHandler {
   return rateLimit({
     windowMs,
     limit,
+    ...(options.keyGenerator ? { keyGenerator: options.keyGenerator } : {}),
     standardHeaders: 'draft-7',
     legacyHeaders: false,
     // express-rate-limit logs an error when X-Forwarded-For arrives while `trust proxy` is false.

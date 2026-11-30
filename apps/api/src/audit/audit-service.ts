@@ -18,6 +18,8 @@ export const AUDIT_ACTIONS = [
   'AUTH_LOGOUT',
   'AUTH_PASSWORD_CHANGED',
   'AUTH_USER_CREATED',
+  /** POST /api/users hit an existing email. Actor only: the probed email is never stored. */
+  'AUTH_USER_CREATE_CONFLICT',
   'AUTH_USER_UPDATED',
   'AUTH_ROLE_CHANGED',
   'AUTH_USER_DEACTIVATED',

@@ -55,6 +55,7 @@ export function buildTestEnv(options: TestAppOptions = {}): { app: Express; mail
         acceptInvite: HIGH_LIMIT,
         forgotPassword: HIGH_LIMIT,
         resetPassword: HIGH_LIMIT,
+        createUser: HIGH_LIMIT,
         ...options.rateLimits,
       },
     }),

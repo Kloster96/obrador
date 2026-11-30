@@ -85,16 +85,17 @@ Rutas públicas (sin sesión): `POST /api/auth/login`, `refresh`, `logout`, `for
 
 ## Rate limiting
 
-Por IP del cliente, en memoria (por instancia). Los números reales están en `DEFAULT_RATE_LIMITS` (`apps/api/src/auth/auth-config.ts`).
+Por IP del cliente (salvo que se indique otra clave), en memoria (por instancia). Los números reales están en `DEFAULT_RATE_LIMITS` (`apps/api/src/auth/auth-config.ts`).
 
-| Endpoint                         | Límite      | Ventana |
-| -------------------------------- | ----------- | ------- |
-| `POST /api/auth/login`           | 20 requests | 15 min  |
-| `POST /api/auth/refresh`         | 60 requests | 15 min  |
-| `POST /api/auth/change-password` | 10 requests | 15 min  |
-| `POST /api/auth/accept-invite`   | 10 requests | 15 min  |
-| `POST /api/auth/forgot-password` | 5 requests  | 15 min  |
-| `POST /api/auth/reset-password`  | 10 requests | 15 min  |
+| Endpoint                                               | Límite      | Ventana |
+| ------------------------------------------------------ | ----------- | ------- |
+| `POST /api/auth/login`                                 | 20 requests | 15 min  |
+| `POST /api/auth/refresh`                               | 60 requests | 15 min  |
+| `POST /api/auth/change-password`                       | 10 requests | 15 min  |
+| `POST /api/auth/accept-invite`                         | 10 requests | 15 min  |
+| `POST /api/auth/forgot-password`                       | 5 requests  | 15 min  |
+| `POST /api/auth/reset-password`                        | 10 requests | 15 min  |
+| `POST /api/users` (por usuario autenticado, no por IP) | 30 requests | 1 h     |
 
 Al superarlo: `429 RATE_LIMITED` con el error uniforme. Es una capa distinta del bloqueo por cuenta (ver más abajo). Ver también [TRUST_PROXY](#c-trust_proxy) y [límite por instancia](#i-el-rate-limit-en-memoria-es-por-instancia).
 
@@ -188,6 +189,14 @@ Cada ítem dice qué se decidió, por qué y cómo se mitiga.
 - **Producción:** la API **no arranca** con `NODE_ENV=production` si no está `SMTP_SECURE=true` (TLS implícito, puerto 465) o `SMTP_REQUIRE_TLS=true` (STARTTLS obligatorio, puerto 587). Para un relay autenticado van `SMTP_USER` y `SMTP_PASS`, las dos juntas o ninguna; `SMTP_PASS` es un secreto y se redacta en los logs.
 - **Pendiente:** configurar el relay real en la Fase 8 (`docs/checklist-pendientes.md`).
 - **Tests:** `test/env.test.ts`, `test/mail/mail.test.ts`, `test/logger.test.ts`.
+
+### k) El alta de usuarios revela si un email ya está registrado
+
+- **Qué pasa:** `POST /api/users` responde `409 CONFLICT` si el email ya existe **en cualquier organización** y `201` si no. Cualquier ADMIN de cualquier organización puede usarlo para saber si un email está registrado en Obrador. El mensaje no dice en qué organización, pero el código de estado alcanza.
+- **Por qué:** el email es único en todo el sistema (es la clave del login, que no pide organización). Ocultar el `409` rompería esa restricción o dejaría al ADMIN sin saber por qué no se creó el usuario.
+- **Mitigaciones:** es una acción autenticada y solo de ADMIN; cada intento fallido queda auditado como `AUTH_USER_CREATE_CONFLICT` (actor e IP, **sin** el email), así el sondeo se puede detectar; cada sondeo que "no acierta" crea un usuario real y le manda una invitación, lo que es ruidoso y queda auditado como `AUTH_USER_CREATED`; y el endpoint tiene rate limit por usuario (30 por hora).
+- **Arreglo futuro:** unicidad del email por organización (el login tendría que identificar la organización) o un flujo de alta solo por invitación en el que la persona reclama la cuenta sin que el ADMIN sepa si ya existía.
+- **Test:** `test/accounts/invite.test.ts`.
 
 ## Fuera de alcance
 

@@ -82,6 +82,51 @@ describe('POST /api/users (invitation)', () => {
     expect(JSON.stringify(other.body)).not.toContain('otherorg');
   });
 
+  it('audits a rejected duplicate (actor only, never the email) so probing is detectable', async () => {
+    const { app, admin, auth } = await setup();
+    await createTestUser(db, { label: 'otherorg' }); // another organization
+    const res = await request(app)
+      .post('/api/users')
+      .set(auth)
+      .send({ ...invitee, email: 'otherorg@example.test' });
+    expect(res.status).toBe(409);
+
+    const rows = await db.auditLog.findMany({ where: { action: 'AUTH_USER_CREATE_CONFLICT' } });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      organizationId: admin.organizationId,
+      actorUserId: admin.id,
+      entityType: 'User',
+      entityId: 'unknown',
+    });
+    expect(JSON.stringify(rows[0])).not.toMatch(/otherorg/i);
+    expect(await db.auditLog.count({ where: { action: 'AUTH_USER_CREATED' } })).toBe(0);
+  });
+
+  it('rate limits user creation per authenticated user with the uniform 429', async () => {
+    const LOW = { windowMs: 60_000, limit: 2 };
+    const { app } = buildTestEnv({ rateLimits: { createUser: LOW } });
+    const admin = await createTestUser(db, { label: 'admin', role: 'ADMIN' });
+    const peer = await createTestUser(db, { label: 'peer', organizationId: admin.organizationId });
+    const { auth } = await signIn(app, admin);
+    const send = (n: number, headers = auth) =>
+      request(app)
+        .post('/api/users')
+        .set(headers)
+        .send({ ...invitee, email: `n${n}@example.test` });
+
+    expect((await send(1)).status).toBe(201);
+    expect((await send(2)).status).toBe(201);
+    const limited = await send(3);
+    expect(limited.status).toBe(429);
+    expect(limited.body.error).toMatchObject({ code: 'RATE_LIMITED' });
+    expect(limited.body.error.requestId).toBeTruthy();
+    expect(await db.user.count({ where: { email: 'n3@example.test' } })).toBe(0);
+
+    // Keyed by user, not by IP: another admin from the same address is not affected.
+    expect((await send(4, (await signIn(app, peer)).auth)).status).toBe(201);
+  });
+
   it('still creates the user when the email transport fails and says so', async () => {
     const { app, mailer, auth } = await setup();
     mailer.send = async () => {

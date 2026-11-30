@@ -234,7 +234,7 @@ Cualquier otro campo (`organizationId`, `isActive`, `passwordHash`…) da `400`.
 { "user": { "…": "UserDto" }, "invitationEmailSent": true }
 ```
 
-Crea al usuario sin contraseña y le envía un enlace de invitación (72 h). Si el mail falla, igual es `201` con `invitationEmailSent: false`: usá `recovery-link`. Errores: `400 VALIDATION_ERROR`, `409 CONFLICT` (mismo mensaje exista el email en esta u otra organización).
+Crea al usuario sin contraseña y le envía un enlace de invitación (72 h). Si el mail falla, igual es `201` con `invitationEmailSent: false`: usá `recovery-link`. Errores: `400 VALIDATION_ERROR`, `409 CONFLICT` si el email ya está registrado, `429 RATE_LIMITED` (30 altas por hora por ADMIN). El mensaje del `409` es el mismo exista el email en esta u otra organización, pero **el `409` en sí revela que el email está registrado en alguna**: los emails son únicos en todo el sistema (trade-off documentado en [seguridad.md](seguridad.md#k-el-alta-de-usuarios-revela-si-un-email-ya-está-registrado)). Cada `409` se audita como `AUTH_USER_CREATE_CONFLICT` con el actor, sin guardar el email.
 
 #### `GET /api/users`
 
@@ -279,4 +279,4 @@ Sin body. `204`. Limpia el bloqueo de login del email del usuario. Error: `404`.
 
 ## Auditoría de estos endpoints
 
-Cada acción relevante deja una fila en `AuditLog` con actor, IP y user agent: login (éxito, fallo, bloqueo, desbloqueo), refresh (reuso detectado, uso de gracia), logout, cambio y recuperación de contraseña, alta, edición, cambio de rol, baja y alta de usuarios, invitación aceptada y sesiones revocadas. Los campos guardados pasan por una allowlist: nunca hashes ni tokens.
+Cada acción relevante deja una fila en `AuditLog` con actor, IP y user agent: login (éxito, fallo, bloqueo, desbloqueo), refresh (reuso detectado, uso de gracia), logout, cambio y recuperación de contraseña, alta (y alta rechazada por email ya registrado), edición, cambio de rol, baja y alta de usuarios, invitación aceptada y sesiones revocadas. Los campos guardados pasan por una allowlist: nunca hashes ni tokens.

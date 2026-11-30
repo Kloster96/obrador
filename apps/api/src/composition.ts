@@ -86,7 +86,7 @@ export function createApiModule({
     mount(app) {
       app.use(createAuthRouter({ service: authService, requireAuth, config }));
       app.use(createAccountRouter(accountService, config));
-      app.use(createUsersRouter({ users: userAdmin, sessions, requireAuth }));
+      app.use(createUsersRouter({ users: userAdmin, sessions, requireAuth, config }));
     },
   };
 }
