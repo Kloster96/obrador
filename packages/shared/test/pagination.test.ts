@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_PAGE_SIZE, paginationQuerySchema } from '../src/index.js';
+import { MAX_PAGE, MAX_PAGE_SIZE, paginationQuerySchema } from '../src/index.js';
 
 describe('paginationQuerySchema', () => {
   it('defaults to page 1 and 20 items', () => {
@@ -26,5 +26,12 @@ describe('paginationQuerySchema', () => {
       expect(paginationQuerySchema.safeParse(bad).success).toBe(false);
     }
     expect(paginationQuerySchema.safeParse({ limit: '10', sort: 'x' }).success).toBe(false);
+  });
+
+  it('accepts the last page and rejects a page beyond the maximum (including 32-bit overflow)', () => {
+    expect(paginationQuerySchema.parse({ page: String(MAX_PAGE) }).page).toBe(MAX_PAGE);
+    for (const page of [MAX_PAGE + 1, 2 ** 31, 1e12]) {
+      expect(paginationQuerySchema.safeParse({ page: String(page) }).success).toBe(false);
+    }
   });
 });
