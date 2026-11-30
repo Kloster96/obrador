@@ -17,7 +17,7 @@ import { AppError } from '../http/errors.js';
  *
  * The lock write touches `User.updatedAt` (one extra write per rotation or revocation; login
  * already touches the row via lastLoginAt). Keep the work short: no password hashing, no email,
- * no audit writes while the lock is held (use `defer`).
+ * no audit writes while the lock is held (use `defer`; deferred jobs are best-effort, see below).
  *
  * The scoped client keeps its organization filter inside the transaction (tested), so another
  * organization's user id locks nothing. This is the only interactive transaction allowed on the
@@ -34,17 +34,26 @@ export type SessionTx = Parameters<TransactionFn>[0];
 /** Queues work (audit writes) to run after the transaction commits. */
 export type Defer = (work: () => Promise<unknown>) => void;
 
+/** Receives the error of a deferred job that failed after the commit (log it, never rethrow). */
+export type DeferredErrorHandler = (error: unknown) => void;
+
 /**
  * Runs `work` while holding the row lock of `userId` (scoped to `db`'s organization).
  * An `AppError` thrown by `work` does NOT roll back what it already wrote (same semantics as the
  * unlocked code: e.g. reuse detection revokes the family and then answers 401); it is rethrown
  * after the commit. Any other error rolls back.
+ *
+ * Deferred jobs are best-effort: they run after the commit, one by one; a failing job goes to
+ * `onDeferredError` and the remaining jobs still run. They can never change the outcome of the
+ * committed work (its value or its AppError), e.g. a failing audit write after a committed grace
+ * claim must not turn the 200 into a 500 (the client's retry would then look like reuse).
  */
 export async function withSessionLock<T>(
   db: ScopedPrisma,
   userId: string,
   work: (tx: SessionTx, defer: Defer) => Promise<T>,
   at: Date = new Date(),
+  onDeferredError: DeferredErrorHandler = () => undefined,
 ): Promise<T> {
   const deferred: Array<() => Promise<unknown>> = [];
   const outcome = await db.$transaction(async (tx): Promise<{ value: T } | { error: AppError }> => {
@@ -56,7 +65,17 @@ export async function withSessionLock<T>(
       throw error;
     }
   });
-  for (const job of deferred) await job();
+  for (const job of deferred) {
+    try {
+      await job();
+    } catch (error) {
+      try {
+        onDeferredError(error);
+      } catch {
+        // A broken handler must not change the outcome either.
+      }
+    }
+  }
   if ('error' in outcome) throw outcome.error;
   return outcome.value;
 }

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { AuthUser, Role } from '@obrador/shared';
+import type { Logger } from 'pino';
 import type { AuditService } from '../audit/audit-service.js';
 import type { PrismaClient } from '../db/client.js';
 import type { ScopedPrisma } from '../db/scoped-prisma.js';
@@ -51,6 +52,8 @@ export interface AuthServiceDeps {
   /** Grace period of a just-rotated refresh token (default REFRESH_GRACE_SECONDS). */
   refreshGraceSeconds?: number;
   now?: () => Date;
+  /** Where failures of best-effort work after a commit are reported (never secrets). */
+  logger?: Pick<Logger, 'error'>;
   /** Test seam: runs between claiming the old refresh token and inserting its successor. */
   afterRotationClaim?: () => Promise<void>;
 }
@@ -83,6 +86,22 @@ export function createAuthService(deps: AuthServiceDeps): AuthService {
   const now = deps.now ?? (() => new Date());
   const graceMs = (deps.refreshGraceSeconds ?? REFRESH_GRACE_SECONDS) * 1000;
   const cleanup = createRefreshTokenCleanup({ prisma, now });
+
+  /**
+   * Audit writes deferred after a session-lock commit are best-effort: a failure is logged (error
+   * name and code only, never the event or token data) and swallowed, so it cannot change the
+   * answer of a committed change. Consequence: that audit row is missing.
+   */
+  const onDeferredError = (error: unknown): void => {
+    const { name, code } = (error ?? {}) as { name?: unknown; code?: unknown };
+    deps.logger?.error(
+      {
+        errName: typeof name === 'string' ? name : undefined,
+        errCode: typeof code === 'string' ? code : undefined,
+      },
+      'Deferred job failed after the session transaction committed',
+    );
+  };
 
   const toAuthUser = (user: {
     id: string;
@@ -257,6 +276,7 @@ export function createAuthService(deps: AuthServiceDeps): AuthService {
         found.userId,
         (db, defer) => refreshLocked(db, defer, found.id, client),
         now(),
+        onDeferredError,
       );
       // After the rotation committed and the lock was released, so it is never part of the
       // critical section. A failing purge must not fail a refresh that already succeeded (the
@@ -275,18 +295,23 @@ export function createAuthService(deps: AuthServiceDeps): AuthService {
       await withSessionLock(
         scopeFor(presented.organizationId),
         presented.userId,
-        (db) => revokeFamily(db, presented.familyId),
+        async (db, defer) => {
+          await revokeFamily(db, presented.familyId);
+          defer(() =>
+            audit.record({
+              organizationId: presented.organizationId,
+              actorUserId: presented.userId,
+              action: 'AUTH_LOGOUT',
+              entityType: 'User',
+              entityId: presented.userId,
+              after: { familyId: presented.familyId },
+              ...client,
+            }),
+          );
+        },
         now(),
+        onDeferredError,
       );
-      await audit.record({
-        organizationId: presented.organizationId,
-        actorUserId: presented.userId,
-        action: 'AUTH_LOGOUT',
-        entityType: 'User',
-        entityId: presented.userId,
-        after: { familyId: presented.familyId },
-        ...client,
-      });
     },
 
     async changePassword({ db, user, currentPassword, newPassword, client }) {
@@ -307,25 +332,28 @@ export function createAuthService(deps: AuthServiceDeps): AuthService {
       await withSessionLock(
         db,
         user.id,
-        async (tx) => {
+        async (tx, defer) => {
           await tx.user.update({ where: { id: user.id }, data: { passwordHash } });
           // A password change ends EVERY session, including the current one.
           await tx.refreshToken.updateMany({
             where: { userId: user.id, revokedAt: null },
             data: { revokedAt: now() },
           });
+          defer(() =>
+            audit.record({
+              organizationId: user.organizationId,
+              actorUserId: user.id,
+              action: 'AUTH_PASSWORD_CHANGED',
+              entityType: 'User',
+              entityId: user.id,
+              ...client,
+            }),
+          );
         },
         now(),
+        onDeferredError,
       );
       await throttle.clear(user.email);
-      await audit.record({
-        organizationId: user.organizationId,
-        actorUserId: user.id,
-        action: 'AUTH_PASSWORD_CHANGED',
-        entityType: 'User',
-        entityId: user.id,
-        ...client,
-      });
     },
   };
 

@@ -59,6 +59,7 @@ export function createApiModule({
     throttle,
     jwtAccessSecret: config.jwtAccessSecret,
     refreshGraceSeconds: config.refreshGraceSeconds,
+    logger,
   });
   const accountService = createAccountService({
     prisma,
