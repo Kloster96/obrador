@@ -1,7 +1,8 @@
 import request from 'supertest';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { createTestUser } from '../support/auth-helpers.js';
-import { buildTestApp, loginAs, refreshWith, signIn } from '../support/api.js';
+import { CSRF, buildTestApp, loginAs, refreshWith, signIn } from '../support/api.js';
+import { hashToken } from '../../src/auth/tokens.js';
 import { disconnectTestPrisma, getTestPrisma, resetDatabase } from '../support/test-db.js';
 
 const db = getTestPrisma();
@@ -263,6 +264,73 @@ describe('deactivate / activate / revoke-sessions', () => {
     expect(audit.after).toMatchObject({ sessionsRevoked: 2 });
     // The target can log in again afterwards.
     expect((await loginAs(app, target)).status).toBe(200);
+  });
+});
+
+describe('revoke-sessions counts only sessions that were actually live', () => {
+  beforeEach(resetDatabase);
+
+  for (const role of ['VIEWER', 'HSE'] as const) {
+    it(`ignores expired, already revoked and (for ADMIN/HSE) idle tokens: ${role}`, async () => {
+      const { app, admin, auth } = await twoAdmins();
+      const target = await createTestUser(db, {
+        label: 'tina',
+        role,
+        organizationId: admin.organizationId,
+      });
+      const live = await signIn(app, target);
+      const expired = await signIn(app, target);
+      const loggedOut = await signIn(app, target);
+      const idle = await signIn(app, target);
+      await db.refreshToken.updateMany({
+        where: { tokenHash: hashToken(expired.refreshToken) },
+        data: { expiresAt: new Date(Date.now() - 1000) },
+      });
+      await request(app)
+        .post('/api/auth/logout')
+        .set(CSRF)
+        .set('Cookie', `refresh_token=${loggedOut.refreshToken}`);
+      await db.refreshToken.updateMany({
+        where: { tokenHash: hashToken(idle.refreshToken) },
+        data: { lastUsedAt: new Date(Date.now() - 9 * 60 * 60 * 1000) },
+      });
+
+      const res = await request(app).post(`/api/users/${target.id}/revoke-sessions`).set(auth);
+      expect(res.status).toBe(200);
+      const expected = role === 'HSE' ? 1 : 2; // a VIEWER idle 9 h is still a live session
+      expect(res.body).toEqual({ revoked: expected });
+      const audit = await db.auditLog.findFirstOrThrow({
+        where: { action: 'AUTH_SESSIONS_REVOKED' },
+      });
+      expect(audit.after).toMatchObject({ sessionsRevoked: expected });
+      // Nothing is left unrevoked, whatever was counted.
+      expect(await db.refreshToken.count({ where: { userId: target.id, revokedAt: null } })).toBe(
+        0,
+      );
+      expect((await refreshWith(app, live.refreshToken)).status).toBe(401);
+    });
+  }
+
+  it('deactivation audits only the live sessions it closed', async () => {
+    const { app, admin, auth } = await twoAdmins();
+    const target = await createTestUser(db, {
+      label: 'tina',
+      role: 'VIEWER',
+      organizationId: admin.organizationId,
+    });
+    await signIn(app, target);
+    const expired = await signIn(app, target);
+    await db.refreshToken.updateMany({
+      where: { tokenHash: hashToken(expired.refreshToken) },
+      data: { expiresAt: new Date(Date.now() - 1000) },
+    });
+    expect((await request(app).post(`/api/users/${target.id}/deactivate`).set(auth)).status).toBe(
+      200,
+    );
+    const audit = await db.auditLog.findFirstOrThrow({
+      where: { action: 'AUTH_USER_DEACTIVATED' },
+    });
+    expect(audit.after).toMatchObject({ isActive: false, sessionsRevoked: 1 });
   });
 });
 

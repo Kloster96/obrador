@@ -210,7 +210,7 @@ export function createUserAdminService(deps: UserAdminDeps): UserAdminService {
         tx.updateTarget({ isActive: false }),
       );
       const updated = await load(ctx, id);
-      const sessionsRevoked = await revokeAllSessions(ctx.db, id, now());
+      const sessionsRevoked = await revokeAllSessions(ctx.db, updated, now());
       await record(ctx, 'AUTH_USER_DEACTIVATED', id, {
         before: { isActive: true },
         after: { isActive: false, sessionsRevoked },
@@ -258,8 +258,8 @@ export function createUserAdminService(deps: UserAdminDeps): UserAdminService {
     },
 
     async revokeSessions(ctx, id) {
-      await load(ctx, id);
-      const revoked = await revokeAllSessions(ctx.db, id, now());
+      const user = await load(ctx, id);
+      const revoked = await revokeAllSessions(ctx.db, user, now());
       await record(ctx, 'AUTH_SESSIONS_REVOKED', id, { after: { sessionsRevoked: revoked } });
       return { revoked };
     },

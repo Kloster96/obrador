@@ -193,7 +193,7 @@ Una sesión es una "familia" de refresh tokens: su `id` es el `familyId`.
 }
 ```
 
-Solo las sesiones activas **del propio usuario**.
+Solo las sesiones activas **del propio usuario**: las que todavía pueden refrescar. No aparecen las revocadas, las vencidas ni, para ADMIN y HSE, las que llevan más de 8 h sin uso (esas ya no pueden refrescar).
 
 #### `DELETE /api/sessions/:id`
 
@@ -271,7 +271,7 @@ Sirve también para activar a alguien con invitación pendiente. Errores: `404`,
 
 #### `POST /api/users/:id/revoke-sessions`
 
-Sin body. `200` → `{ "revoked": 2 }` (cantidad de sesiones cerradas). Error: `404`.
+Sin body. `200` → `{ "revoked": 2 }`: cantidad de sesiones que **estaban vivas** y se cerraron. No cuenta tokens vencidos, ya revocados ni (ADMIN/HSE) inactivos más de 8 h, aunque también los marca como revocados. El mismo número queda en la auditoría como `sessionsRevoked` (también en la baja de un usuario). Error: `404`.
 
 #### `POST /api/users/:id/unlock`
 

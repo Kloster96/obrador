@@ -4,8 +4,10 @@ import { createTestUser } from '../support/auth-helpers.js';
 import { buildTestApp, refreshWith, signIn } from '../support/api.js';
 import { disconnectTestPrisma, getTestPrisma, resetDatabase } from '../support/test-db.js';
 import { describeDevice } from '../../src/users/device-label.js';
+import { hashToken } from '../../src/auth/tokens.js';
 
 const db = getTestPrisma();
+const HOURS = 60 * 60 * 1000;
 const CHROME_MAC =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36';
 
@@ -60,6 +62,45 @@ describe('own sessions', () => {
     }
     expect(JSON.stringify(res.body)).not.toMatch(/tokenHash|userAgent|refresh/i);
     void first;
+  });
+
+  it('does not list expired families nor ADMIN/HSE sessions idle for more than 8 h', async () => {
+    const app = buildTestApp();
+    const admin = await createTestUser(db, { label: 'ana', role: 'ADMIN' });
+    const current = await signIn(app, admin);
+    const idle = await signIn(app, admin);
+    const expired = await signIn(app, admin);
+    const familyOf = async (raw: string) =>
+      (await db.refreshToken.findFirstOrThrow({ where: { tokenHash: hashToken(raw) } })).familyId;
+    await db.refreshToken.updateMany({
+      where: { familyId: await familyOf(idle.refreshToken) },
+      data: { lastUsedAt: new Date(Date.now() - 9 * HOURS) },
+    });
+    await db.refreshToken.updateMany({
+      where: { familyId: await familyOf(expired.refreshToken) },
+      data: { expiresAt: new Date(Date.now() - 1000) },
+    });
+
+    const res = await request(app).get('/api/sessions').set(current.auth);
+    expect(res.status).toBe(200);
+    expect(res.body.data.map((s: { id: string }) => s.id)).toEqual([
+      await familyOf(current.refreshToken),
+    ]);
+    // The idle session really is dead: it cannot refresh any more.
+    expect((await refreshWith(app, idle.refreshToken)).status).toBe(401);
+  });
+
+  it('keeps listing SUPERVISOR/VIEWER sessions idle for more than 8 h (30-day sessions)', async () => {
+    const app = buildTestApp();
+    const user = await createTestUser(db, { label: 'ana', role: 'SUPERVISOR' });
+    const current = await signIn(app, user);
+    const quiet = await signIn(app, user);
+    await db.refreshToken.updateMany({
+      where: { tokenHash: hashToken(quiet.refreshToken) },
+      data: { lastUsedAt: new Date(Date.now() - 9 * HOURS) },
+    });
+    const res = await request(app).get('/api/sessions').set(current.auth);
+    expect(res.body.data).toHaveLength(2);
   });
 
   it('requires authentication', async () => {

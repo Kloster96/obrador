@@ -164,7 +164,7 @@ export function createAccountService(deps: AccountServiceDeps): AccountService {
       // Recovery must work for a locked account: finishing a reset lets the user in right away.
       await throttle.clear(user.email);
       // A reset ends EVERY session of the account.
-      await revokeAllSessions(db, user.id, now());
+      await revokeAllSessions(db, { id: user.id, role: user.role }, now());
       await audit.record({
         organizationId: user.organizationId,
         actorUserId: user.id,

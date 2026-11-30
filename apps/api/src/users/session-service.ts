@@ -2,12 +2,13 @@ import type { AuthUser, SessionDto } from '@obrador/shared';
 import type { AuditService } from '../audit/audit-service.js';
 import type { ClientInfo } from '../auth/auth-service.js';
 import type { ScopedPrisma } from '../db/scoped-prisma.js';
+import { liveTokenWhere } from '../auth/session-policy.js';
 import { notFound } from '../http/errors.js';
 import { describeDevice } from './device-label.js';
 
 /**
- * Own sessions. A session is a refresh-token family; it is active while its newest token is
- * neither revoked nor expired. Everything is filtered by the caller's userId (ownership) on top
+ * Own sessions. A session is a refresh-token family; it is active while its newest token can
+ * still refresh: not revoked, not expired and, for ADMIN/HSE, not idle for more than 8 h. Everything is filtered by the caller's userId (ownership) on top
  * of the organization scope: another user's session id is "not found".
  */
 
@@ -33,7 +34,7 @@ export function createSessionService(deps: {
   return {
     async list({ db, user, currentSessionId }) {
       const active = await db.refreshToken.findMany({
-        where: { userId: user.id, revokedAt: null, expiresAt: { gt: now() } },
+        where: { userId: user.id, ...liveTokenWhere(user.role, now()) },
         orderBy: { lastUsedAt: 'desc' },
       });
       const started = await db.refreshToken.groupBy({

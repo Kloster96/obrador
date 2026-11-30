@@ -1,4 +1,6 @@
 import type { ScopedPrisma } from '../db/scoped-prisma.js';
+import type { Role } from '@obrador/shared';
+import { liveTokenWhere } from '../auth/session-policy.js';
 import { generateToken, hashToken } from '../auth/tokens.js';
 
 export const INVITE_TTL_MS = 72 * 60 * 60 * 1000;
@@ -42,15 +44,23 @@ export async function issueUserToken(
   return { raw, expiresAt };
 }
 
-/** Revokes every active session (refresh-token family) of a user; returns how many tokens. */
+/**
+ * Revokes every session (refresh-token family) of a user. Returns how many sessions were really
+ * LIVE (could still refresh): expired, idle (ADMIN/HSE) and already revoked tokens are not
+ * counted, although the unrevoked dead ones are marked revoked too so nothing is left behind.
+ */
 export async function revokeAllSessions(
   db: ScopedPrisma,
-  userId: string,
+  user: { id: string; role: Role },
   now: Date,
 ): Promise<number> {
-  const result = await db.refreshToken.updateMany({
-    where: { userId, revokedAt: null },
+  const live = await db.refreshToken.updateMany({
+    where: { userId: user.id, ...liveTokenWhere(user.role, now) },
     data: { revokedAt: now },
   });
-  return result.count;
+  await db.refreshToken.updateMany({
+    where: { userId: user.id, revokedAt: null },
+    data: { revokedAt: now },
+  });
+  return live.count;
 }

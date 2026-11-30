@@ -20,3 +20,17 @@ const IDLE_LIMITED_ROLES: readonly Role[] = ['ADMIN', 'HSE'];
 export function isIdleExpired(role: Role, lastUsedAt: Date, now: Date): boolean {
   return IDLE_LIMITED_ROLES.includes(role) && now.getTime() - lastUsedAt.getTime() > IDLE_LIMIT_MS;
 }
+
+/**
+ * Prisma `where` fragment for refresh tokens that can still refresh: not revoked, not expired
+ * and, for ADMIN/HSE, used within the idle limit (the same rule as isIdleExpired).
+ */
+export function liveTokenWhere(role: Role, now: Date) {
+  return {
+    revokedAt: null,
+    expiresAt: { gt: now },
+    ...(IDLE_LIMITED_ROLES.includes(role)
+      ? { lastUsedAt: { gte: new Date(now.getTime() - IDLE_LIMIT_MS) } }
+      : {}),
+  };
+}
