@@ -1,4 +1,3 @@
-import { Prisma } from '../generated/prisma/client.js';
 import type { PrismaClient } from './client.js';
 
 /**
@@ -17,11 +16,22 @@ import type { PrismaClient } from './client.js';
  *    (a row cannot be moved to another organization).
  *  - The Organization model is filtered by `id = organizationId` and cannot be created.
  *
- * NOT covered (deliberately rejected or documented)
+ * Rejected (fail closed: they throw instead of running unscoped)
+ *  - Relation traversal in READ args, on every operation: `include` (any value other than
+ *    undefined), a `select` that selects a relation field (or `_count`, which counts relations), a
+ *    `where` that filters through a relation field (also inside AND / OR / NOT, in any depth) and
+ *    an `orderBy` that sorts through a relation. They would reach other models without the
+ *    organization filter. Scalar select, where and orderBy stay allowed. Query each model with its
+ *    own call. Which fields are relations comes from Prisma's runtime data model, not from a list.
  *  - Raw queries ($queryRaw, $executeRaw and the Unsafe variants) cannot be scoped: they throw.
  *    Raw SQL is forbidden in business code.
  *  - Nested relation writes (connect, create, deleteMany... inside `data`) throw, because they
  *    would reach other models without the injection. Write each model with its own call.
+ *  - Operations this extension does not know.
+ *
+ * NOT covered by design
+ *  - The database does not enforce that a child row belongs to the same organization as its parent
+ *    (no composite foreign keys yet): see docs/checklist-pendientes.md, "Principio de la Fase 2".
  *  - Interactive transactions ($transaction(async tx => ...)) keep the same scope inside `tx`, but
  *    business code must not open them: the only allowed one is the per-user session lock in
  *    auth/session-lock.ts (enforced by test/auth/session-serialization.test.ts).
@@ -50,17 +60,77 @@ const NESTED_WRITE_KEYS = new Set([
 
 type Data = Record<string, unknown>;
 
-/** Scalar column names per model; any other key in `data` is a relation (nested write). */
-function isRelationField(model: string, field: string): boolean {
-  const scalars = (Prisma as unknown as Record<string, Record<string, string> | undefined>)[
-    `${model}ScalarFieldEnum`
-  ];
-  return scalars !== undefined && !(field in scalars);
+interface RuntimeDataModel {
+  models: Record<string, { fields: { name: string; kind: string }[] }>;
 }
 
-function assertNoNestedWrites(model: string, data: Data): void {
+/**
+ * Relation field names per model, read from Prisma's runtime data model (kind "object"). Unknown
+ * models throw: the scoped client never guesses.
+ */
+function relationFieldsReader(prisma: PrismaClient) {
+  const runtime = (prisma as unknown as { _runtimeDataModel?: RuntimeDataModel })._runtimeDataModel;
+  const cache = new Map<string, ReadonlySet<string>>();
+  return (model: string): ReadonlySet<string> => {
+    const cached = cache.get(model);
+    if (cached) return cached;
+    const fields = runtime?.models[model]?.fields;
+    if (!fields) throw new Error(`Unknown model "${model}": cannot scope it.`);
+    const relations = new Set(fields.filter((f) => f.kind === 'object').map((f) => f.name));
+    cache.set(model, relations);
+    return relations;
+  };
+}
+
+const LOGICAL_OPERATORS = ['AND', 'OR', 'NOT'] as const;
+
+/** Throws when `where` filters through a relation field, at any depth of AND / OR / NOT. */
+function assertNoRelationFilter(model: string, where: unknown, relations: ReadonlySet<string>) {
+  if (where === null || typeof where !== 'object') return;
+  for (const clause of [where].flat() as Data[]) {
+    for (const [field, value] of Object.entries(clause)) {
+      if ((LOGICAL_OPERATORS as readonly string[]).includes(field)) {
+        assertNoRelationFilter(model, value, relations);
+      } else if (relations.has(field)) {
+        throw new Error(
+          `Filtering "${model}" through the relation "${field}" is not allowed on the scoped client.`,
+        );
+      }
+    }
+  }
+}
+
+/** Throws on `include`, relation `select` (or `_count`), relation `where` and relation `orderBy`. */
+function assertNoRelationTraversal(model: string, args: Data, relations: ReadonlySet<string>) {
+  if (args.include !== undefined) {
+    throw new Error(`"include" on "${model}" is not allowed on the scoped client (relation).`);
+  }
+  if (args.select && typeof args.select === 'object') {
+    for (const [field, value] of Object.entries(args.select as Data)) {
+      if (value && (relations.has(field) || field === '_count')) {
+        throw new Error(
+          `Selecting the relation "${model}.${field}" is not allowed on the scoped client.`,
+        );
+      }
+    }
+  }
+  assertNoRelationFilter(model, args.where, relations);
+  if (args.orderBy && typeof args.orderBy === 'object') {
+    for (const entry of [args.orderBy].flat() as Data[]) {
+      for (const field of Object.keys(entry)) {
+        if (relations.has(field)) {
+          throw new Error(
+            `Ordering "${model}" through the relation "${field}" is not allowed on the scoped client.`,
+          );
+        }
+      }
+    }
+  }
+}
+
+function assertNoNestedWrites(model: string, data: Data, relations: ReadonlySet<string>): void {
   for (const [field, value] of Object.entries(data)) {
-    if (!isRelationField(model, field)) continue;
+    if (!relations.has(field)) continue;
     if (
       value &&
       typeof value === 'object' &&
@@ -84,6 +154,8 @@ export function scopedPrisma(prisma: PrismaClient, organizationId: string) {
     throw new Error('scopedPrisma requires a non-empty organizationId.');
   }
 
+  const relationsOf = relationFieldsReader(prisma);
+
   const scopeKey = (model: string): Data =>
     model === 'Organization' ? { id: organizationId } : { organizationId };
 
@@ -91,12 +163,12 @@ export function scopedPrisma(prisma: PrismaClient, organizationId: string) {
     if (model === 'Organization') {
       throw new Error('The scoped client cannot create an Organization.');
     }
-    assertNoNestedWrites(model, data);
+    assertNoNestedWrites(model, data, relationsOf(model));
     return { ...stripOrganization(data), organizationId };
   };
 
   const forUpdate = (model: string, data: Data): Data => {
-    assertNoNestedWrites(model, data);
+    assertNoNestedWrites(model, data, relationsOf(model));
     return stripOrganization(data);
   };
 
@@ -112,6 +184,7 @@ export function scopedPrisma(prisma: PrismaClient, organizationId: string) {
           // The extension builds the args dynamically, so the strongly typed query is widened here.
           const query = rawQuery as (args: unknown) => Promise<unknown>;
           const a = (args ?? {}) as Data;
+          assertNoRelationTraversal(model, a, relationsOf(model));
           const key = scopeKey(model);
           const where = { AND: [(a.where as Data | undefined) ?? {}, key] };
           const callerWhere = (a.where as Data | undefined) ?? {};

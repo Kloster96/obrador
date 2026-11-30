@@ -16,12 +16,20 @@ Obrador lo usan varias contratistas (organizaciones) sobre la misma instalación
 
 ### Fail-closed
 
-| Situación                                                         | Comportamiento                                                                                     |
-| ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| Consulta cruda (`$queryRaw`, `$executeRaw` y variantes `Unsafe`)  | Lanza error: no se puede aislar                                                                    |
-| Escrituras anidadas (`connect`, `create`, `deleteMany` en `data`) | Lanza error                                                                                        |
-| `$transaction` interactiva                                        | Mantiene el aislamiento dentro de la transacción; solo se permite en `auth/session-lock.ts` (test) |
-| Operación desconocida                                             | Lanza error (se niega por defecto)                                                                 |
+| Situación                                                          | Comportamiento                                                                                     |
+| ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
+| Consulta cruda (`$queryRaw`, `$executeRaw` y variantes `Unsafe`)   | Lanza error: no se puede aislar                                                                    |
+| Escrituras anidadas (`connect`, `create`, `deleteMany` en `data`)  | Lanza error                                                                                        |
+| `$transaction` interactiva                                         | Mantiene el aislamiento dentro de la transacción; solo se permite en `auth/session-lock.ts` (test) |
+| Operación desconocida                                              | Lanza error (se niega por defecto)                                                                 |
+| `include` (con cualquier valor distinto de `undefined`)            | Lanza error                                                                                        |
+| `select` que elige un campo de relación (o `_count`)               | Lanza error; el `select` de columnas escalares sigue permitido                                     |
+| `where` que filtra por una relación (también dentro de AND/OR/NOT) | Lanza error; el `where` por columnas escalares sigue permitido                                     |
+| `orderBy` por una relación                                         | Lanza error; el orden por columnas escalares sigue permitido                                       |
+
+**Qué cubre y qué no (sin vender de más).** El filtro por organización se inyecta en la consulta del modelo que se llama; **no** se propaga a los modelos que se alcanzan por una relación (`include`, `select` de relación, filtros por relación): ahí la consulta tocaría otras tablas sin el filtro. Por eso esos casos **fallan cerrados** (error claro) en lugar de ejecutarse: se consulta cada modelo con su propia llamada, que sí queda aislada. Los campos de relación se leen del modelo de datos en tiempo de ejecución de Prisma (`kind: "object"`), no de una lista escrita a mano, así que un modelo o relación nueva queda cubierto sin tocar la extensión.
+
+**Lo que sigue sin cubrirse:** la base de datos no garantiza que una fila hija pertenezca a la misma organización que su padre (por ejemplo, que `RefreshToken.organizationId` coincida con el de su `User`): hoy lo garantiza solo el código. Las claves foráneas compuestas `(userId, organizationId)` y la revisión de la cobertura de relaciones quedan al inicio de la Fase 2 (ver [checklist](../checklist-pendientes.md#principio-de-la-fase-2-antes-de-crear-las-primeras-tablas-con-relaciones)).
 
 ### Allowlist del cliente sin aislar
 
