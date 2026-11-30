@@ -10,8 +10,15 @@ export const notFoundHandler: RequestHandler = (req, res) => {
 
 interface BodyParserError extends Error {
   status?: number;
+  /** http-errors flag: true only for errors whose message is meant for the client. */
+  expose?: boolean;
   type?: string;
 }
+
+const isExposedClientError = (err: unknown): err is BodyParserError & { status: number } => {
+  const { status, expose } = (err ?? {}) as BodyParserError;
+  return typeof status === 'number' && status >= 400 && status < 500 && expose === true;
+};
 
 /**
  * Uniform error responses. Unexpected errors are logged with their cause and stack, but the
@@ -45,6 +52,22 @@ export const errorHandler: ErrorRequestHandler = (err: unknown, req, res, next) 
       message: 'La petición es demasiado grande.',
       requestId: req.id,
     };
+  } else if (isExposedClientError(err)) {
+    // Any other 4xx raised by body-parser (http-errors): unsupported charset or content-encoding,
+    // aborted request, invalid content-length... The client gets a fixed message, never err.message.
+    status = err.status;
+    body =
+      status === 415
+        ? {
+            code: 'UNSUPPORTED_MEDIA_TYPE',
+            message: 'El formato de la petición no está soportado. Enviá JSON en UTF-8.',
+            requestId: req.id,
+          }
+        : {
+            code: 'BAD_REQUEST',
+            message: 'No pudimos procesar la petición.',
+            requestId: req.id,
+          };
   } else {
     req.log.error({ err, method: req.method, path: req.path }, 'Unhandled error');
   }

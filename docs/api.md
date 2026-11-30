@@ -48,7 +48,9 @@ Flujo típico: `login` → usar el access token → cuando vence (`401 UNAUTHENT
 | 403  | `CSRF_REJECTED`            | Falta `X-Requested-With: obrador` en refresh o logout.                                                                                                                  |
 | 404  | `NOT_FOUND`                | La ruta no existe, o el recurso no existe **o es de otra organización** (no se distingue).                                                                              |
 | 409  | `CONFLICT`                 | Email ya usado, regla "siempre un ADMIN activo", o estado que no admite la acción.                                                                                      |
+| 400  | `BAD_REQUEST`              | Otro error del cliente al leer el body (petición abortada, `Content-Length` inválido). Mensaje fijo, sin detalles internos.                                             |
 | 413  | `PAYLOAD_TOO_LARGE`        | Body de más de 1 MB.                                                                                                                                                    |
+| 415  | `UNSUPPORTED_MEDIA_TYPE`   | Charset distinto de UTF-8 (`charset=latin1`) o `Content-Encoding` no soportado. Se envía JSON en UTF-8.                                                                 |
 | 423  | `ACCOUNT_LOCKED`           | Login con la cuenta bloqueada: 5 fallos seguidos, 15 min. Misma respuesta para emails inexistentes.                                                                     |
 | 429  | `RATE_LIMITED`             | Se superó el límite del endpoint (ver [seguridad.md](seguridad.md#rate-limiting)).                                                                                      |
 | 500  | `INTERNAL_ERROR`           | Error inesperado (genérico).                                                                                                                                            |

@@ -26,6 +26,10 @@ function buildApp(options: { requestTimeoutMs?: number } = {}) {
       app.get('/boom-unexpected', () => {
         throw new Error('db password leaked: hunter2');
       });
+      app.get('/boom-status-without-expose', () => {
+        // A 4xx status alone is not enough to be trusted: only exposable http-errors are mapped.
+        throw Object.assign(new Error('internal detail'), { status: 418 });
+      });
       app.get('/boom-async', async () => {
         await Promise.resolve();
         throw new Error('async failure hunter2');
@@ -112,6 +116,45 @@ describe('error handling', () => {
       .send(JSON.stringify({ name: 'x'.repeat(1_100_000) }));
     expect(big.status).toBe(413);
     expect(big.body.error.code).toBe('PAYLOAD_TOO_LARGE');
+  });
+});
+
+describe('body-parser client errors', () => {
+  it('maps an unsupported charset to 415 without leaking details or logging an error', async () => {
+    const { app, lines } = buildApp();
+    const res = await request(app)
+      .post('/echo/x')
+      .set('Content-Type', 'application/json; charset=latin1')
+      .send('{"name":"x"}');
+
+    expect(res.status).toBe(415);
+    expect(res.body.error.code).toBe('UNSUPPORTED_MEDIA_TYPE');
+    expect(res.body.error.requestId).toBe(res.headers['x-request-id']);
+    expect(JSON.stringify(res.body)).not.toContain('latin1');
+    expect(lines.some((l) => l.includes('Unhandled error'))).toBe(false);
+  });
+
+  it('maps an unsupported content-encoding to 415', async () => {
+    const { app, lines } = buildApp();
+    const res = await request(app)
+      .post('/echo/x')
+      .set('Content-Type', 'application/json')
+      .set('Content-Encoding', 'x-unknown')
+      .send('{"name":"x"}');
+
+    expect(res.status).toBe(415);
+    expect(res.body.error.code).toBe('UNSUPPORTED_MEDIA_TYPE');
+    expect(JSON.stringify(res.body)).not.toContain('x-unknown');
+    expect(lines.some((l) => l.includes('Unhandled error'))).toBe(false);
+  });
+
+  it('keeps unexpected errors that merely carry a status as 500', async () => {
+    const { app, lines } = buildApp();
+    const res = await request(app).get('/boom-status-without-expose');
+
+    expect(res.status).toBe(500);
+    expect(res.body.error.code).toBe('INTERNAL_ERROR');
+    expect(lines.some((l) => l.includes('Unhandled error'))).toBe(true);
   });
 });
 
