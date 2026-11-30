@@ -34,12 +34,14 @@ export interface AuthConfig {
 const FIFTEEN_MINUTES = 15 * 60 * 1000;
 
 /**
- * Defaults. The store is in-memory, so limits are per API instance (documented limitation:
+ * Defaults. login and refresh are deliberately generous: they are keyed by IP, and a whole plant
+ * (or a mobile carrier's CGNAT) can share one. The real account protection is the per-email
+ * lockout (auth/lockout.ts), not this limiter. The store is in-memory, so limits are per API instance (documented limitation:
  * behind several instances the effective limit is multiplied; a shared store is a later step).
  */
 export const DEFAULT_RATE_LIMITS: AuthConfig['rateLimits'] = {
-  login: { windowMs: FIFTEEN_MINUTES, limit: 20 },
-  refresh: { windowMs: FIFTEEN_MINUTES, limit: 60 },
+  login: { windowMs: FIFTEEN_MINUTES, limit: 100 },
+  refresh: { windowMs: FIFTEEN_MINUTES, limit: 300 },
   logout: { windowMs: FIFTEEN_MINUTES, limit: 120 },
   changePassword: { windowMs: FIFTEEN_MINUTES, limit: 10 },
   acceptInvite: { windowMs: FIFTEEN_MINUTES, limit: 10 },

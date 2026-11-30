@@ -1,11 +1,32 @@
 import request from 'supertest';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { DEFAULT_RATE_LIMITS, buildAuthConfig } from '../../src/auth/auth-config.js';
 import { createTestUser } from '../support/auth-helpers.js';
 import { CSRF, buildTestApp, loginAs } from '../support/api.js';
 import { disconnectTestPrisma, getTestPrisma, resetDatabase } from '../support/test-db.js';
 
 const db = getTestPrisma();
 const LOW = { windowMs: 60_000, limit: 3 };
+
+describe('rate limit defaults', () => {
+  it('are generous for users behind a shared NAT and stay configurable', () => {
+    // Limits are per IP: one plant behind a single NAT must not log everybody out.
+    expect(DEFAULT_RATE_LIMITS.login).toEqual({ windowMs: 15 * 60 * 1000, limit: 100 });
+    expect(DEFAULT_RATE_LIMITS.refresh).toEqual({ windowMs: 15 * 60 * 1000, limit: 300 });
+    // The brute-force sensitive ones stay tight.
+    expect(DEFAULT_RATE_LIMITS.forgotPassword.limit).toBe(5);
+    expect(DEFAULT_RATE_LIMITS.changePassword.limit).toBe(10);
+
+    const config = buildAuthConfig({
+      jwtAccessSecret: 'x'.repeat(32),
+      loginThrottleSecret: 'y'.repeat(32),
+      nodeEnv: 'test',
+      rateLimits: { login: { windowMs: 1000, limit: 7 } },
+    });
+    expect(config.rateLimits.login.limit).toBe(7);
+    expect(config.rateLimits.refresh.limit).toBe(300);
+  });
+});
 
 describe('rate limiting', () => {
   beforeEach(resetDatabase);

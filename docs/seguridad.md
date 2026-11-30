@@ -89,14 +89,16 @@ Por IP del cliente (salvo que se indique otra clave), en memoria (por instancia)
 
 | Endpoint                                               | Límite       | Ventana |
 | ------------------------------------------------------ | ------------ | ------- |
-| `POST /api/auth/login`                                 | 20 requests  | 15 min  |
-| `POST /api/auth/refresh`                               | 60 requests  | 15 min  |
+| `POST /api/auth/login`                                 | 100 requests | 15 min  |
+| `POST /api/auth/refresh`                               | 300 requests | 15 min  |
 | `POST /api/auth/logout`                                | 120 requests | 15 min  |
 | `POST /api/auth/change-password`                       | 10 requests  | 15 min  |
 | `POST /api/auth/accept-invite`                         | 10 requests  | 15 min  |
 | `POST /api/auth/forgot-password`                       | 5 requests   | 15 min  |
 | `POST /api/auth/reset-password`                        | 10 requests  | 15 min  |
 | `POST /api/users` (por usuario autenticado, no por IP) | 30 requests  | 1 h     |
+
+**Trade-off de los números:** los límites son **por IP** y **en memoria por instancia**. Una planta entera detrás de un NAT (o un operador móvil con CGNAT) comparte una sola IP, y con límites ajustados sus usuarios recibirían `429` y quedarían efectivamente deslogueados (el refresh es automático, cada 15 min por sesión). Por eso `login` y `refresh` son generosos: el límite por IP solo frena ráfagas, y la protección real de la cuenta es el **bloqueo por email** (5 fallos, 15 min; ver más abajo), que no depende de la IP. Los límites siguen siendo configurables (`buildAuthConfig({ rateLimits })`).
 
 Al superarlo: `429 RATE_LIMITED` con el error uniforme. Es una capa distinta del bloqueo por cuenta (ver más abajo). Ver también [TRUST_PROXY](#c-trust_proxy) y [límite por instancia](#i-el-rate-limit-en-memoria-es-por-instancia).
 
@@ -143,7 +145,7 @@ Cada ítem dice qué se decidió, por qué y cómo se mitiga.
 - **Ráfagas en paralelo:** cada intento **reserva su lugar antes** de verificar la contraseña (un incremento condicional y atómico en la base). Con 5 intentos ya en curso o con la cuenta bloqueada, el resto recibe `423` de inmediato. Así una ráfaga de N intentos simultáneos verifica como máximo 5 contraseñas, y una contraseña correcta cuya verificación termina después de que otro intento fallido bloqueó la cuenta tampoco inicia sesión.
 - **Límite conocido:** quien conozca un email puede bloquear esa cuenta a propósito (5 intentos fallidos, 15 min, repetible).
 - **Por qué no clave por IP:** no frena un ataque distribuido y castiga a quienes comparten una IP (NAT de una planta).
-- **Mitigaciones:** la recuperación de contraseña **funciona estando bloqueado** (y completarla desbloquea), un ADMIN puede desbloquear (`POST /api/users/:id/unlock`) y el login tiene rate limit por IP (20 cada 15 min).
+- **Mitigaciones:** la recuperación de contraseña **funciona estando bloqueado** (y completarla desbloquea), un ADMIN puede desbloquear (`POST /api/users/:id/unlock`) y el login tiene rate limit por IP (100 cada 15 min, generoso a propósito por los NAT compartidos).
 - **Limpieza:** los contadores sin actividad se vencen a las 24 h.
 - **Tests:** `test/auth/login-throttle.test.ts`, `test/auth/lockout.test.ts`.
 
