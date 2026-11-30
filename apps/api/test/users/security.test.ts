@@ -39,6 +39,7 @@ describe('authorization on users.* routes', () => {
         request(app).post(`/api/users/${id}/activate`).set(auth),
         request(app).post(`/api/users/${id}/recovery-link`).set(auth),
         request(app).post(`/api/users/${id}/revoke-sessions`).set(auth),
+        request(app).post(`/api/users/${id}/unlock`).set(auth),
       ];
       for (const res of await Promise.all(responses)) {
         expect(res.status).toBe(403);
@@ -60,6 +61,7 @@ describe('authorization on users.* routes', () => {
       request(app).post(`/api/users/${UUID}/activate`),
       request(app).post(`/api/users/${UUID}/recovery-link`),
       request(app).post(`/api/users/${UUID}/revoke-sessions`),
+      request(app).post(`/api/users/${UUID}/unlock`),
     ])) {
       expect(res.status).toBe(401);
     }

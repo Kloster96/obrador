@@ -144,8 +144,15 @@ describe('last-admin guard: organization isolation (condition 3)', () => {
       release.resolve();
       await running;
     }
-    expect((await db.user.findUniqueOrThrow({ where: { id: a2.id } })).lastName).toBe('Tester');
-    expect((await db.user.findUniqueOrThrow({ where: { id: b2.id } })).lastName).toBe('Tester');
+    const fresh = async (id: string) => db.user.findUniqueOrThrow({ where: { id } });
+    // What each operation really changed, in BOTH organizations: the guarded write (firstName)
+    // on the held user and the concurrent plain update (lastName) on the other organization's.
+    for (const admin of [a1, b1]) {
+      expect(await fresh(admin.id)).toMatchObject({ firstName: 'Locked', lastName: 'Free' });
+    }
+    // The non-target ADMINs of each organization were never written.
+    expect(await fresh(a2.id)).toMatchObject({ firstName: 'a2', lastName: 'Tester' });
+    expect(await fresh(b2.id)).toMatchObject({ firstName: 'b2', lastName: 'Tester' });
   });
 
   it("another organization's guard is never blocked by a held lock", async () => {

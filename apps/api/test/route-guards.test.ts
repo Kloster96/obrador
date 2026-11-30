@@ -8,15 +8,34 @@ import { buildTestApp } from './support/api.js';
  * requireAuth followed by requirePermission(action). Adding a path here is a security decision.
  */
 const PUBLIC_ROUTES = new Set([
-  '/health',
-  '/api/auth/login',
-  '/api/auth/refresh', // cookie-authenticated, CSRF-guarded
-  '/api/auth/logout', // cookie-authenticated, CSRF-guarded
+  'GET /health',
+  'POST /api/auth/login',
+  'POST /api/auth/refresh', // cookie-authenticated, CSRF-guarded
+  'POST /api/auth/logout', // cookie-authenticated, CSRF-guarded
   // public by design: protected by single-use tokens + rate limit
-  '/api/auth/forgot-password',
-  '/api/auth/reset-password',
-  '/api/auth/accept-invite',
+  'POST /api/auth/forgot-password',
+  'POST /api/auth/reset-password',
+  'POST /api/auth/accept-invite',
 ]);
+
+/** The allowlist is keyed by METHOD + path: a new method on a public path is NOT public. */
+const routeKey = (route: { method: string; path: string }) => `${route.method} ${route.path}`;
+
+/** Routes that fail the guard rule (not public, and without requireAuth then requirePermission). */
+function findUnguarded(
+  routes: { method: string; path: string; handlers: unknown[] }[],
+  publicRoutes: ReadonlySet<string>,
+) {
+  return routes
+    .filter((r) => !publicRoutes.has(routeKey(r)))
+    .filter((r) => {
+      const kinds = r.handlers.map(guardKindOf).filter(Boolean);
+      const auth = kinds.indexOf('auth');
+      const permission = kinds.indexOf('permission');
+      return !(auth !== -1 && permission !== -1 && auth < permission);
+    })
+    .map(routeKey);
+}
 
 /** Test-only probe route registered by buildTestApp; it is guarded like production routes. */
 interface Layer {
@@ -59,21 +78,19 @@ describe('route enumeration', () => {
   });
 
   it('puts requireAuth and then requirePermission on every non-public route', () => {
-    const unguarded = routes
-      .filter((r) => !PUBLIC_ROUTES.has(r.path))
-      .filter((r) => {
-        const kinds = r.handlers.map(guardKindOf).filter(Boolean);
-        const auth = kinds.indexOf('auth');
-        const permission = kinds.indexOf('permission');
-        return !(auth !== -1 && permission !== -1 && auth < permission);
-      })
-      .map((r) => `${r.method} ${r.path}`);
+    expect(findUnguarded(routes, PUBLIC_ROUTES)).toEqual([]);
+  });
 
-    expect(unguarded).toEqual([]);
+  it('does not let another method on a public path skip the guard check', () => {
+    const unguardedGet = { method: 'GET', path: '/api/auth/login', handlers: [() => undefined] };
+    expect(findUnguarded([unguardedGet], PUBLIC_ROUTES)).toEqual(['GET /api/auth/login']);
+    // The same route, declared public by METHOD + path, is allowed.
+    const publicPost = { ...unguardedGet, method: 'POST' };
+    expect(findUnguarded([publicPost], PUBLIC_ROUTES)).toEqual([]);
   });
 
   it('has no stale entries in the public allowlist', () => {
-    const existing = new Set(routes.map((r) => r.path));
+    const existing = new Set(routes.map(routeKey));
     const stale = [...PUBLIC_ROUTES].filter((p) => !existing.has(p));
     expect(stale).toEqual([]);
   });
@@ -95,6 +112,7 @@ describe('route enumeration', () => {
         'POST /api/users/:id/activate',
         'POST /api/users/:id/recovery-link',
         'POST /api/users/:id/revoke-sessions',
+        'POST /api/users/:id/unlock',
       ]),
     );
   });
