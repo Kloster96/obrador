@@ -87,15 +87,16 @@ Rutas públicas (sin sesión): `POST /api/auth/login`, `refresh`, `logout`, `for
 
 Por IP del cliente (salvo que se indique otra clave), en memoria (por instancia). Los números reales están en `DEFAULT_RATE_LIMITS` (`apps/api/src/auth/auth-config.ts`).
 
-| Endpoint                                               | Límite      | Ventana |
-| ------------------------------------------------------ | ----------- | ------- |
-| `POST /api/auth/login`                                 | 20 requests | 15 min  |
-| `POST /api/auth/refresh`                               | 60 requests | 15 min  |
-| `POST /api/auth/change-password`                       | 10 requests | 15 min  |
-| `POST /api/auth/accept-invite`                         | 10 requests | 15 min  |
-| `POST /api/auth/forgot-password`                       | 5 requests  | 15 min  |
-| `POST /api/auth/reset-password`                        | 10 requests | 15 min  |
-| `POST /api/users` (por usuario autenticado, no por IP) | 30 requests | 1 h     |
+| Endpoint                                               | Límite       | Ventana |
+| ------------------------------------------------------ | ------------ | ------- |
+| `POST /api/auth/login`                                 | 20 requests  | 15 min  |
+| `POST /api/auth/refresh`                               | 60 requests  | 15 min  |
+| `POST /api/auth/logout`                                | 120 requests | 15 min  |
+| `POST /api/auth/change-password`                       | 10 requests  | 15 min  |
+| `POST /api/auth/accept-invite`                         | 10 requests  | 15 min  |
+| `POST /api/auth/forgot-password`                       | 5 requests   | 15 min  |
+| `POST /api/auth/reset-password`                        | 10 requests  | 15 min  |
+| `POST /api/users` (por usuario autenticado, no por IP) | 30 requests  | 1 h     |
 
 Al superarlo: `429 RATE_LIMITED` con el error uniforme. Es una capa distinta del bloqueo por cuenta (ver más abajo). Ver también [TRUST_PROXY](#c-trust_proxy) y [límite por instancia](#i-el-rate-limit-en-memoria-es-por-instancia).
 

@@ -20,6 +20,8 @@ export interface AuthConfig {
   rateLimits: {
     login: RateLimitConfig;
     refresh: RateLimitConfig;
+    /** POST /api/auth/logout: public like the others, and each call does a DB lookup. */
+    logout: RateLimitConfig;
     changePassword: RateLimitConfig;
     acceptInvite: RateLimitConfig;
     forgotPassword: RateLimitConfig;
@@ -38,6 +40,7 @@ const FIFTEEN_MINUTES = 15 * 60 * 1000;
 export const DEFAULT_RATE_LIMITS: AuthConfig['rateLimits'] = {
   login: { windowMs: FIFTEEN_MINUTES, limit: 20 },
   refresh: { windowMs: FIFTEEN_MINUTES, limit: 60 },
+  logout: { windowMs: FIFTEEN_MINUTES, limit: 120 },
   changePassword: { windowMs: FIFTEEN_MINUTES, limit: 10 },
   acceptInvite: { windowMs: FIFTEEN_MINUTES, limit: 10 },
   forgotPassword: { windowMs: FIFTEEN_MINUTES, limit: 5 },

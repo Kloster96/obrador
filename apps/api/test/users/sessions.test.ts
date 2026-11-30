@@ -126,6 +126,35 @@ describe('own sessions', () => {
     expect(audit.actorUserId).toBe(user.id);
     const again = await request(app).delete(`/api/sessions/${other.id}`).set(a.auth);
     expect(again.status).toBe(404);
+    // The repeated revocation is not audited again.
+    expect(await db.auditLog.count({ where: { action: 'AUTH_SESSIONS_REVOKED' } })).toBe(1);
+  });
+
+  it('answers 404 and writes no audit row for an expired or idle session (not listed either)', async () => {
+    const app = buildTestApp();
+    const admin = await createTestUser(db, { label: 'ana', role: 'ADMIN' });
+    const current = await signIn(app, admin);
+    const expired = await signIn(app, admin);
+    const idle = await signIn(app, admin);
+    const familyOf = async (raw: string) =>
+      (await db.refreshToken.findFirstOrThrow({ where: { tokenHash: hashToken(raw) } })).familyId;
+    const expiredFamily = await familyOf(expired.refreshToken);
+    const idleFamily = await familyOf(idle.refreshToken);
+    await db.refreshToken.updateMany({
+      where: { familyId: expiredFamily },
+      data: { expiresAt: new Date(Date.now() - 1000) },
+    });
+    await db.refreshToken.updateMany({
+      where: { familyId: idleFamily },
+      data: { lastUsedAt: new Date(Date.now() - 9 * HOURS) },
+    });
+
+    for (const family of [expiredFamily, idleFamily]) {
+      const res = await request(app).delete(`/api/sessions/${family}`).set(current.auth);
+      expect(res.status, family).toBe(404);
+      expect(res.body.error.code).toBe('NOT_FOUND');
+    }
+    expect(await db.auditLog.count({ where: { action: 'AUTH_SESSIONS_REVOKED' } })).toBe(0);
   });
 
   it('IDOR: cannot revoke a session of another user or another organization (404)', async () => {

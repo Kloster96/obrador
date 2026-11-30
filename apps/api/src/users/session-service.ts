@@ -63,7 +63,9 @@ export function createSessionService(deps: {
         user.id,
         (tx) =>
           tx.refreshToken.updateMany({
-            where: { familyId: sessionId, userId: user.id, revokedAt: null },
+            // Only a session that is still active (the same rule as list()): an expired, idle
+            // or already revoked family "no longer exists" and answers 404 without an audit row.
+            where: { familyId: sessionId, userId: user.id, ...liveTokenWhere(user.role, now()) },
             data: { revokedAt: now() },
           }),
         now(),

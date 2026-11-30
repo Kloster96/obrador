@@ -39,6 +39,7 @@ Flujo típico: `login` → usar el access token → cuando vence (`401 UNAUTHENT
 | ---- | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 400  | `VALIDATION_ERROR`         | Body, params o query inválidos, o campos de más (los esquemas son estrictos). También contraseña que no cumple la política (`details.path = password` o `newPassword`). |
 | 400  | `INVALID_JSON`             | El body no es JSON válido.                                                                                                                                              |
+| 400  | `BAD_REQUEST`              | Otro error del cliente al leer el body (petición abortada, `Content-Length` inválido). Mensaje fijo, sin detalles internos.                                             |
 | 400  | `INVALID_CREDENTIALS`      | En `change-password`: la contraseña actual es incorrecta (400 y no 401, para que el cliente no crea que la sesión venció).                                              |
 | 400  | `INVALID_OR_EXPIRED_TOKEN` | Enlace de invitación o recuperación inexistente, vencido, ya usado o reemplazado. Un solo mensaje para todos los casos.                                                 |
 | 401  | `UNAUTHENTICATED`          | Falta el access token, es inválido, venció, o el usuario está desactivado.                                                                                              |
@@ -48,7 +49,6 @@ Flujo típico: `login` → usar el access token → cuando vence (`401 UNAUTHENT
 | 403  | `CSRF_REJECTED`            | Falta `X-Requested-With: obrador` en refresh o logout.                                                                                                                  |
 | 404  | `NOT_FOUND`                | La ruta no existe, o el recurso no existe **o es de otra organización** (no se distingue).                                                                              |
 | 409  | `CONFLICT`                 | Email ya usado, regla "siempre un ADMIN activo", o estado que no admite la acción.                                                                                      |
-| 400  | `BAD_REQUEST`              | Otro error del cliente al leer el body (petición abortada, `Content-Length` inválido). Mensaje fijo, sin detalles internos.                                             |
 | 413  | `PAYLOAD_TOO_LARGE`        | Body de más de 1 MB.                                                                                                                                                    |
 | 415  | `UNSUPPORTED_MEDIA_TYPE`   | Charset distinto de UTF-8 (`charset=latin1`) o `Content-Encoding` no soportado. Se envía JSON en UTF-8.                                                                 |
 | 423  | `ACCOUNT_LOCKED`           | Login con la cuenta bloqueada: 5 fallos seguidos, 15 min. Misma respuesta para emails inexistentes.                                                                     |
@@ -142,7 +142,7 @@ Si el token es uno recién rotado y está dentro de los 30 s de gracia, se acept
 
 #### `POST /api/auth/logout`
 
-Sin body; cookie + `X-Requested-With: obrador`. Revoca el refresh token actual y limpia la cookie. `204` siempre (aunque la cookie falte o ya no sirva). Error: `403 CSRF_REJECTED`.
+Sin body; cookie + `X-Requested-With: obrador`. Revoca el refresh token actual y limpia la cookie. `204` siempre (aunque la cookie falte o ya no sirva). Errores: `403 CSRF_REJECTED`, `429 RATE_LIMITED`.
 
 #### `POST /api/auth/forgot-password`
 
@@ -199,7 +199,7 @@ Solo las sesiones activas **del propio usuario**: las que todavía pueden refres
 
 #### `DELETE /api/sessions/:id`
 
-`204`. Cierra una sesión propia (también puede ser la actual: el access token sigue valendo hasta 15 min). `404 NOT_FOUND` si no existe, ya está revocada o es de otro usuario.
+`204`. Cierra una sesión propia (también puede ser la actual: el access token sigue valendo hasta 15 min). `404 NOT_FOUND` si la sesión ya no existe: está revocada, vencida, es de ADMIN/HSE con más de 8 h sin uso (las mismas que `GET /api/sessions` no lista) o es de otro usuario. En esos casos no se escribe fila de auditoría.
 
 ### Administración de usuarios (solo ADMIN)
 

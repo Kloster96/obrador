@@ -39,6 +39,17 @@ describe('rate limiting', () => {
     expect((await loginAs(app, user)).status).toBe(200);
   });
 
+  it('limits logout too: every public auth route has a limiter', async () => {
+    const app = buildTestApp({ rateLimits: { logout: LOW } });
+    for (let i = 0; i < LOW.limit; i++) {
+      expect((await request(app).post('/api/auth/logout').set(CSRF)).status).toBe(204);
+    }
+    const limited = await request(app).post('/api/auth/logout').set(CSRF);
+    expect(limited.status).toBe(429);
+    expect(limited.body.error).toMatchObject({ code: 'RATE_LIMITED' });
+    expect(limited.body.error.requestId).toBeTruthy();
+  });
+
   it('limits change-password attempts', async () => {
     const app = buildTestApp({ rateLimits: { changePassword: LOW } });
     const user = await createTestUser(db, { label: 'ana' });

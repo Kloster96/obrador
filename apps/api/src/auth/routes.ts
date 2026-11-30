@@ -89,12 +89,17 @@ export function createAuthRouter({ service, requireAuth, config }: AuthRouterDep
     },
   );
 
-  router.post('/api/auth/logout', requireCsrfHeader, async (req, res) => {
-    const raw: unknown = req.cookies?.[REFRESH_COOKIE];
-    await service.logout(typeof raw === 'string' ? raw : undefined, clientInfo(req));
-    clearRefreshCookie(res);
-    res.status(204).end();
-  });
+  router.post(
+    '/api/auth/logout',
+    limiter(config.rateLimits.logout),
+    requireCsrfHeader,
+    async (req, res) => {
+      const raw: unknown = req.cookies?.[REFRESH_COOKIE];
+      await service.logout(typeof raw === 'string' ? raw : undefined, clientInfo(req));
+      clearRefreshCookie(res);
+      res.status(204).end();
+    },
+  );
 
   router.get('/api/auth/me', requireAuth, requirePermission('auth.me'), (req, res) => {
     const { auth } = requireAuthContext(req);
