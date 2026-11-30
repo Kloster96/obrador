@@ -206,12 +206,40 @@ describe('refresh grace period for the just-rotated token', () => {
     expect(await auditActions()).not.toContain('AUTH_REFRESH_GRACE_USED');
   });
 
-  it('does not let a token of one organization get grace inside another', async () => {
-    const { app, first } = await rotatedSession();
+  it('issues the grace access token for the token owner and its own organization only', async () => {
+    const { app, user, first } = await rotatedSession();
     const other = await createTestUser(db, { label: 'bob' });
-    await loginAs(app, other);
+    expect(other.organizationId).not.toBe(user.organizationId);
+    expect((await loginAs(app, other)).status).toBe(200);
+
     const res = await refreshWith(app, first);
-    const claims = jwt.decode(res.body.accessToken) as { org: string };
-    expect(claims.org).not.toBe(other.organizationId);
+    expect(res.status).toBe(200);
+    const claims = jwt.decode(res.body.accessToken) as { org: string; sub: string };
+    expect(claims).toMatchObject({ org: user.organizationId, sub: user.id });
+
+    const me = await request(app).get('/api/auth/me').set(bearer(res.body.accessToken));
+    expect(me.status).toBe(200);
+    expect(me.body.user).toMatchObject({ id: user.id, organizationId: user.organizationId });
+  });
+
+  it('never yields a session in another organization from a refresh token relabeled to it', async () => {
+    // A row whose organizationId does not match its user's organization (forged or corrupted
+    // family): the scoped lookup of the user fails, so neither the grace path nor the normal
+    // rotation may issue anything, in either organization.
+    const { app, user, first, successor } = await rotatedSession();
+    const other = await createTestUser(db, { label: 'bob' });
+    await db.refreshToken.updateMany({
+      where: { userId: user.id },
+      data: { organizationId: other.organizationId },
+    });
+
+    for (const token of [first, successor]) {
+      const res = await refreshWith(app, token);
+      expect(res.status).toBe(401);
+      expect(res.body.error.code).toBe('INVALID_TOKEN');
+      expect(res.body.accessToken).toBeUndefined();
+    }
+    expect(await db.refreshToken.count()).toBe(2); // no successor issued under either org
+    expect(await auditActions()).not.toContain('AUTH_REFRESH_GRACE_USED');
   });
 });
