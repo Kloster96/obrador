@@ -48,6 +48,13 @@ describe('GET /api/users and /api/users/:id', () => {
     const viewers = await request(app).get('/api/users?role=VIEWER&isActive=true').set(auth);
     expect(viewers.body.meta.total).toBe(3);
     expect((await request(app).get('/api/users?role=ROOT').set(auth)).status).toBe(400);
+    // `page` has a hard maximum: huge offsets are rejected before reaching Prisma.
+    for (const page of ['10001', '99999999999', '2147483648', '1e12']) {
+      const huge = await request(app).get(`/api/users?page=${page}`).set(auth);
+      expect(huge.status, `page=${page}`).toBe(400);
+      expect(huge.body.error.code).toBe('VALIDATION_ERROR');
+    }
+    expect((await request(app).get('/api/users?page=10000').set(auth)).status).toBe(200);
     expect((await request(app).get('/api/users?isActive=maybe').set(auth)).status).toBe(400);
     expect((await request(app).get('/api/users?organizationId=x').set(auth)).status).toBe(400);
   });

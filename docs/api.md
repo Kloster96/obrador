@@ -56,7 +56,7 @@ Flujo típico: `login` → usar el access token → cuando vence (`401 UNAUTHENT
 
 ## Paginación
 
-Los listados aceptan `page` (desde 1, por defecto 1) y `limit` (por defecto 20, **máximo 100**: un valor mayor se recorta a 100). Valores no numéricos o menores que 1 dan `400`. Respuesta:
+Los listados aceptan `page` (desde 1, por defecto 1) y `limit` (por defecto 20, **máximo 100**: un valor mayor se recorta a 100). `page` tiene un **máximo de 10000** (evita OFFSET enormes y desbordes de entero en la base). Valores no numéricos, menores que 1 o `page` mayor que 10000 dan `400` (`VALIDATION_ERROR`). Respuesta:
 
 ```json
 {
