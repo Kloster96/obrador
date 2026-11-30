@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import argon2 from 'argon2';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createPasswordHasher } from '../../src/auth/password-hasher.js';
 
 describe('password hasher (argon2id)', () => {
@@ -27,5 +28,20 @@ describe('password hasher (argon2id)', () => {
     const production = createPasswordHasher('production');
     const hash = await production.hash('correct horse battery');
     expect(hash).toContain('m=19456,t=2,p=1');
+  });
+
+  describe('dummy hash', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    it('is computed when the hasher is created, not on the first verifyDummy call', async () => {
+      const spy = vi.spyOn(argon2, 'hash');
+      const fresh = createPasswordHasher('test');
+      expect(spy).toHaveBeenCalledTimes(1);
+
+      await fresh.verifyDummy('first unknown login');
+      await fresh.verifyDummy('second unknown login');
+      // No hashing happens inside verifyDummy: the cost of the first call is verify only.
+      expect(spy).toHaveBeenCalledTimes(1);
+    });
   });
 });

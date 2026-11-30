@@ -32,8 +32,12 @@ export const hashProfileFor = (nodeEnv: string): HashProfile =>
 
 export function createPasswordHasher(profile: HashProfile): PasswordHasher {
   const options = { type: argon2.argon2id as 2, ...PARAMETERS[profile] };
-  // Computed once, lazily, with the SAME parameters as real hashes.
-  let dummyHash: Promise<string> | undefined;
+  // Computed once, eagerly, with the SAME parameters as real hashes. Doing it at creation (and
+  // not on the first unknown-email login) keeps that first request from being ~2x slower than a
+  // real wrong-password check, which would leak which emails exist.
+  const dummyHash = argon2.hash('dummy-password-for-timing-only', options);
+  // A failed hash must not become an unhandled rejection; verifyDummy still surfaces it.
+  dummyHash.catch(() => undefined);
 
   const verify = async (hash: string, password: string): Promise<boolean> => {
     try {
@@ -47,7 +51,6 @@ export function createPasswordHasher(profile: HashProfile): PasswordHasher {
     hash: (password) => argon2.hash(password, options),
     verify,
     async verifyDummy(password) {
-      dummyHash ??= argon2.hash('dummy-password-for-timing-only', options);
       await verify(await dummyHash, password);
       return false;
     },
