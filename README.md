@@ -48,7 +48,7 @@ npm run create-admin -w @obrador/api -- --org-name "Montajes del Sur S.R.L." --c
   --email admin@example.com --first-name Mariana --last-name Quiroga
 ```
 
-El CUIT se acepta con o sin guiones (`30-12345678-9` o `30123456789`) y se guarda siempre como `30-12345678-9`; es único, así que repetir el CUIT agrega otro ADMIN a la misma organización. El enlace de invitación (72 h, un solo uso) se abre en el navegador para elegir la contraseña. Los mails de invitación y de recuperación de contraseña se pueden leer en Mailpit: <http://localhost:8025>.
+El CUIT se acepta con o sin guiones (`30-12345678-9` o `30123456789`) y se guarda siempre como `30-12345678-9`; es único, así que repetir el CUIT agrega otro ADMIN a la misma organización. Las migraciones llevan a ese formato los CUIT guardados antes con otras grafías (por ejemplo `30-123456789`); si dos organizaciones quedarían con el mismo CUIT, o un valor no es un CUIT, la migración se corta con un mensaje que nombra los ids de esas organizaciones para que lo resuelvas a mano. El enlace de invitación (72 h, un solo uso) se abre en el navegador para elegir la contraseña. Los mails de invitación y de recuperación de contraseña se pueden leer en Mailpit: <http://localhost:8025>.
 
 > `LOGIN_THROTTLE_SECRET` es obligatorio. Si tu `.env` es anterior a la Fase 1, agregalo (`openssl rand -hex 32`); ver [docs/checklist-pendientes.md](docs/checklist-pendientes.md).
 
