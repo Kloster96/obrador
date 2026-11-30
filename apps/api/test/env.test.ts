@@ -90,12 +90,12 @@ describe('loadEnv', () => {
     }
   });
 
-  it('does not require a refresh signing secret and ignores a leftover JWT_REFRESH_SECRET line', () => {
+  it('does not require a refresh signing secret and ignores variables it does not know', () => {
     // Refresh tokens are opaque random values stored as SHA-256: nothing signs them.
     expect(() => loadEnv(validEnv)).not.toThrow();
-    for (const leftover of ['', 'short', 'b'.repeat(64)]) {
-      const env = loadEnv({ ...validEnv, JWT_REFRESH_SECRET: leftover });
-      expect(env).not.toHaveProperty('JWT_REFRESH_SECRET');
+    for (const unknown of ['', 'short', 'b'.repeat(64)]) {
+      const env = loadEnv({ ...validEnv, SOME_UNKNOWN_VARIABLE: unknown });
+      expect(env).not.toHaveProperty('SOME_UNKNOWN_VARIABLE');
     }
   });
 

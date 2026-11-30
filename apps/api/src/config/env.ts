@@ -79,7 +79,7 @@ const envSchema = z
 
     /**
      * Signs access tokens (HS256). There is no refresh signing secret: refresh tokens are opaque
-     * random values stored as SHA-256 hashes. A leftover JWT_REFRESH_SECRET line is ignored.
+     * random values stored as SHA-256 hashes.
      */
     JWT_ACCESS_SECRET: z.string().min(32, 'must be at least 32 characters'),
 

@@ -16,7 +16,6 @@
 
 - [ ] Agregar `LOGIN_THROTTLE_SECRET` a `.env.example` y a tu `.env` real. Es obligatoria (mínimo 32 caracteres, sin valor por defecto): sin ella la API, los scripts (`create-admin`) y `infra/scripts/generate-env.sh` no arrancan. En `.env.example` va con el estilo de placeholder de la plantilla (por ejemplo `LOGIN_THROTTLE_SECRET=<generate-with-openssl-rand-hex-32>`); en `.env`, un valor real (`openssl rand -hex 32`).
 - [ ] Opcional: agregar a `.env.example`, comentadas, las variables SMTP nuevas con sus valores por defecto: `# SMTP_SECURE=false`, `# SMTP_REQUIRE_TLS=false`, `# SMTP_USER=` y `# SMTP_PASS=` (las dos juntas o ninguna).
-- [ ] Borrar la línea `JWT_REFRESH_SECRET=` de `.env.example` (y, si querés, de tu `.env`). Ya no se usa: los refresh tokens son valores aleatorios opacos guardados como SHA-256, así que no hay secreto de firma para ellos. Mientras siga ahí no rompe nada (la API la ignora y `generate-env.sh` la copia tal cual), pero sugiere un diseño que el código no tiene.
 - [ ] Opcional: agregar `TRUST_PROXY` a `.env.example` comentada con su valor por defecto (`# TRUST_PROXY=false`). Acepta `false` o un entero positivo (cantidad de proxies de confianza); `true` se rechaza a propósito.
 
 ## Fase 4
