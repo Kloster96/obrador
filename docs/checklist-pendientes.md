@@ -18,8 +18,21 @@
 - [ ] Opcional: agregar a `.env.example`, comentadas, las variables SMTP nuevas con sus valores por defecto: `# SMTP_SECURE=false`, `# SMTP_REQUIRE_TLS=false`, `# SMTP_USER=` y `# SMTP_PASS=` (las dos juntas o ninguna).
 - [ ] Opcional: agregar `TRUST_PROXY` a `.env.example` comentada con su valor por defecto (`# TRUST_PROXY=false`). Acepta `false` o un entero positivo (cantidad de proxies de confianza); `true` se rechaza a propósito.
 
+## Principio de la Fase 2 (antes de crear las primeras tablas con relaciones)
+
+- [ ] **Claves foráneas compuestas** `(userId, organizationId)` → `User(id, organizationId)` (y lo mismo para toda otra relación entre tablas con dueño de organización), para que la **base de datos** garantice que una fila hija pertenece a la misma organización que su padre. Hoy nada en la base obliga a que `RefreshToken.organizationId` y `UserToken.organizationId` coincidan con los de su `User`: lo garantiza solo el código. Requiere un `@@unique([id, organizationId])` en `User` y una migración que revise los datos existentes.
+- [ ] Revisar la cobertura de relaciones del cliente aislado cuando existan relaciones reales: hoy `include`, el `select` de relaciones y los filtros por relación **fallan cerrados** (ver [ADR-005](adr/ADR-005-multi-tenant-logico-por-organizacion.md)); con tablas de negocio de verdad hay que decidir si algún caso justifica soportarse de forma segura (por ejemplo, inyectando el filtro de organización en la relación) o si alcanza con una consulta por modelo.
+- [ ] Tests que prueben que **leer relaciones entre organizaciones es imposible**: una fila de la organización A no puede referenciar una de la B (lo rechaza la base), y ninguna consulta, ni siquiera con ids adivinados, devuelve filas de la otra organización a través de una relación.
+
 ## Fase 4
 
+- [ ] **PRIORIDAD ALTA: el supervisor con mala señal (respuesta de refresh perdida).**
+  - **Escenario:** el servidor confirma una rotación del refresh token pero la respuesta no llega al celular (cobertura débil, o el `503 REQUEST_TIMEOUT` salta después de que la base ya escribió). El cliente sigue con el token viejo. Un reintento dentro de los 30 s recibe la gracia (solo un access token, la cookie no se actualiza); unos 15 minutos después el siguiente refresh presenta ese token viejo fuera de la gracia, el servidor lo toma como reuso, **revoca la sesión y desloguea a la persona**, y se escribe una **alarma falsa** `AUTH_REFRESH_REUSE_DETECTED` en la auditoría (detalle en [seguridad.md](seguridad.md#d-el-período-de-gracia-de-30-s-del-refresh)).
+  - **Por qué importa:** los supervisores en obra, con cobertura débil, son el usuario principal del sistema. Quedar deslogueado en el campo a mitad del trabajo, y llenar la auditoría de alarmas falsas que tapan los reusos reales, son justo los costos que no podemos aceptar a largo plazo.
+  - **Opciones a decidir en la Fase 4:**
+    - (a) Hacer la rotación **idempotente por token presentado** durante una ventana corta: guardar el sucesor recuperable durante la gracia (por ejemplo, cifrado) para que un reintento con el mismo token devuelva el **mismo** sucesor. Cuesta guardar un secreto recuperable por unos segundos y definir su cifrado y su borrado.
+    - (b) Que el **cliente** no descarte el estado viejo hasta confirmar la respuesta nueva y trate un refresh fallido como "reintentar con la misma cookie". Ayuda poco si el navegador ya aplicó el `Set-Cookie` o si el que se perdió fue el reintento, y depende de cómo se construya el frontend.
+    - (c) **Aceptar el re-login forzado** con un mensaje claro (y distinguir en la auditoría este caso de un reuso real, si se puede). Es lo más simple, pero repite el problema cada vez que se corte la señal.
 - [ ] El frontend tiene que refrescar el token **de a uno por vez entre pestañas** (por ejemplo con la Web Locks API, o con BroadcastChannel y elección de líder) y no disparar llamadas de refresh en paralelo. La gracia de 30 s del backend (`REFRESH_GRACE_SECONDS`) es una red de seguridad, no el diseño.
 
 ## Fase 8
