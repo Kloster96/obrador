@@ -58,6 +58,8 @@ export interface AuthServiceDeps {
   cleanup?: RefreshTokenCleanup;
   /** Test seam: runs between claiming the old refresh token and inserting its successor. */
   afterRotationClaim?: () => Promise<void>;
+  /** Test seam: runs between a successful login password verify and the session issuance. */
+  afterLoginVerify?: () => Promise<void>;
 }
 
 export interface AuthService {
@@ -241,20 +243,43 @@ export function createAuthService(deps: AuthServiceDeps): AuthService {
       // A concurrent failure may have locked the key while this password was being checked: a
       // correct guess inside a burst must not log in.
       if (!(await throttle.clearUnlessLocked(email))) return locked();
-      await db.user.update({ where: { id: found.id }, data: { lastLoginAt: now() } });
+      await deps.afterLoginVerify?.();
 
-      const user = toAuthUser(found);
+      // The family is issued under the user's session lock (auth/session-lock.ts), and the user
+      // is re-read there: a password change/reset or a deactivation that committed while argon2
+      // was running (outside the lock) wins, so no family is born after that revocation.
       const familyId = randomUUID();
-      const refresh = await issueRefreshToken(db, user, familyId, client);
-      await audit.record({
-        organizationId: user.organizationId,
-        actorUserId: user.id,
-        action: 'AUTH_LOGIN_SUCCESS',
-        entityType: 'User',
-        entityId: user.id,
-        after: { familyId },
-        ...client,
-      });
+      const issued = await withSessionLock<
+        { refused: string } | { user: AuthUser; refresh: { raw: string } }
+      >(
+        db,
+        found.id,
+        async (tx, defer) => {
+          const current = await tx.user.findUnique({ where: { id: found.id } });
+          if (!current?.isActive) return { refused: 'inactive' };
+          if (current.passwordHash !== found.passwordHash) return { refused: 'password_changed' };
+          await tx.user.update({ where: { id: found.id }, data: { lastLoginAt: now() } });
+          const user = toAuthUser(current);
+          const refresh = await issueRefreshToken(tx, user, familyId, client);
+          defer(() =>
+            audit.record({
+              organizationId: user.organizationId,
+              actorUserId: user.id,
+              action: 'AUTH_LOGIN_SUCCESS',
+              entityType: 'User',
+              entityId: user.id,
+              after: { familyId },
+              ...client,
+            }),
+          );
+          return { user, refresh };
+        },
+        now(),
+        onDeferredError,
+      );
+      // Same generic 401 as any other failed login.
+      if ('refused' in issued) return failed(issued.refused);
+      const { user, refresh } = issued;
 
       return {
         accessToken: accessTokenFor(user, familyId),

@@ -15,8 +15,11 @@ import { AppError } from '../http/errors.js';
  *  - Revocation after rotation: sees and revokes the committed successor.
  *  - Rotation after revocation: re-reads its token under the lock and finds it revoked.
  *
- * The lock write touches `User.updatedAt` (one extra write per rotation or revocation; login
- * already touches the row via lastLoginAt). Keep the work short: no password hashing, no email,
+ * Login issues its new family under the same lock and re-reads the user there (still active, same
+ * password hash as at the unlocked argon2 verify), so a password change/reset or a deactivation
+ * that committed during the verify is not followed by a live family.
+ *
+ * The lock write touches `User.updatedAt` (one extra write per rotation, revocation or login). Keep the work short: no password hashing, no email,
  * no audit writes while the lock is held (use `defer`; deferred jobs are best-effort, see below).
  *
  * The scoped client keeps its organization filter inside the transaction (tested), so another
