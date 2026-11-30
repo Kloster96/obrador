@@ -8,6 +8,7 @@ import { ACCESS_TOKEN_TTL_SECONDS, signAccessToken } from './jwt.js';
 import type { LoginThrottle } from './login-throttle.js';
 import type { PasswordHasher } from './password-hasher.js';
 import { validatePassword } from './password-policy.js';
+import { createRefreshTokenCleanup } from './refresh-token-cleanup.js';
 import { withSessionLock, type Defer, type SessionTx } from './session-lock.js';
 import { REFRESH_GRACE_SECONDS, REFRESH_TOKEN_TTL_MS, isIdleExpired } from './session-policy.js';
 import { generateToken, hashToken } from './tokens.js';
@@ -81,6 +82,7 @@ export function createAuthService(deps: AuthServiceDeps): AuthService {
   const { prisma, scopeFor, audit, hasher, throttle, jwtAccessSecret } = deps;
   const now = deps.now ?? (() => new Date());
   const graceMs = (deps.refreshGraceSeconds ?? REFRESH_GRACE_SECONDS) * 1000;
+  const cleanup = createRefreshTokenCleanup({ prisma, now });
 
   const toAuthUser = (user: {
     id: string;
@@ -250,12 +252,17 @@ export function createAuthService(deps: AuthServiceDeps): AuthService {
       // The whole rotation runs under the user's session lock (auth/session-lock.ts): a
       // concurrent revocation either committed before (the re-read below sees the token revoked)
       // or waits and then revokes the committed successor.
-      return withSessionLock(
+      const result = await withSessionLock(
         scopeFor(found.organizationId),
         found.userId,
         (db, defer) => refreshLocked(db, defer, found.id, client),
         now(),
       );
+      // After the rotation committed and the lock was released, so it is never part of the
+      // critical section. A failing purge must not fail a refresh that already succeeded (the
+      // client would lose the response of a committed rotation), so its error is dropped.
+      await cleanup.runIfDue().catch(() => undefined);
+      return result;
     },
 
     async logout(rawToken, client) {

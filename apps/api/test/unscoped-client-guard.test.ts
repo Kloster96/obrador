@@ -16,6 +16,7 @@ const ALLOWLIST = new Set([
   'server.ts', // composition root: creates the client once and hands out scoped ones
   'composition.ts', // composition root of the API modules: builds scoped clients from the unscoped one
   'auth/auth-service.ts', // user-by-email and refresh-token-by-hash lookups before the organization is known
+  'auth/refresh-token-cleanup.ts', // purge of old refresh-token rows across every organization (maintenance)
   'auth/login-throttle.ts', // failed-login counters keyed by HMAC(email): no organization, also for unknown emails
   'accounts/account-service.ts', // user-by-email and token-by-hash lookups before the organization is known (forgot/accept-invite/reset)
   'scripts/create-admin.ts', // bootstrap CLI: creates the first organization and ADMIN (no organization exists yet)
