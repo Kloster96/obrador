@@ -9,7 +9,7 @@ import { ACCESS_TOKEN_TTL_SECONDS, signAccessToken } from './jwt.js';
 import type { LoginThrottle } from './login-throttle.js';
 import type { PasswordHasher } from './password-hasher.js';
 import { validatePassword } from './password-policy.js';
-import { createRefreshTokenCleanup } from './refresh-token-cleanup.js';
+import { createRefreshTokenCleanup, type RefreshTokenCleanup } from './refresh-token-cleanup.js';
 import { withSessionLock, type Defer, type SessionTx } from './session-lock.js';
 import { REFRESH_GRACE_SECONDS, REFRESH_TOKEN_TTL_MS, isIdleExpired } from './session-policy.js';
 import { generateToken, hashToken } from './tokens.js';
@@ -53,7 +53,9 @@ export interface AuthServiceDeps {
   refreshGraceSeconds?: number;
   now?: () => Date;
   /** Where failures of best-effort work after a commit are reported (never secrets). */
-  logger?: Pick<Logger, 'error'>;
+  logger?: Pick<Logger, 'error' | 'warn'>;
+  /** Refresh-token purge started after each successful refresh (default: the real one). */
+  cleanup?: RefreshTokenCleanup;
   /** Test seam: runs between claiming the old refresh token and inserting its successor. */
   afterRotationClaim?: () => Promise<void>;
 }
@@ -85,7 +87,7 @@ export function createAuthService(deps: AuthServiceDeps): AuthService {
   const { prisma, scopeFor, audit, hasher, throttle, jwtAccessSecret } = deps;
   const now = deps.now ?? (() => new Date());
   const graceMs = (deps.refreshGraceSeconds ?? REFRESH_GRACE_SECONDS) * 1000;
-  const cleanup = createRefreshTokenCleanup({ prisma, now });
+  const cleanup = deps.cleanup ?? createRefreshTokenCleanup({ prisma, now });
 
   /**
    * Audit writes deferred after a session-lock commit are best-effort: a failure is logged (error
@@ -278,10 +280,19 @@ export function createAuthService(deps: AuthServiceDeps): AuthService {
         now(),
         onDeferredError,
       );
-      // After the rotation committed and the lock was released, so it is never part of the
-      // critical section. A failing purge must not fail a refresh that already succeeded (the
-      // client would lose the response of a committed rotation), so its error is dropped.
-      await cleanup.runIfDue().catch(() => undefined);
+      // Started after the rotation committed and the lock was released, and NOT awaited: a slow
+      // or failing purge must never delay or fail a refresh that already succeeded (the client
+      // would lose the response of a committed rotation). Its failure is only logged.
+      void cleanup.runIfDue().catch((error: unknown) => {
+        const { name, code } = (error ?? {}) as { name?: unknown; code?: unknown };
+        deps.logger?.warn(
+          {
+            errName: typeof name === 'string' ? name : undefined,
+            errCode: typeof code === 'string' ? code : undefined,
+          },
+          'Refresh token purge failed',
+        );
+      });
       return result;
     },
 

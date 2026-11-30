@@ -101,6 +101,9 @@ model RefreshToken {
 
   @@index([organizationId])
   @@index([userId])
+  // Serve the purge in auth/refresh-token-cleanup.ts (expired / long-revoked rows).
+  @@index([expiresAt])
+  @@index([revokedAt])
   @@index([familyId])
 }
 
