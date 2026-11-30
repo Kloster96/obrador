@@ -149,7 +149,6 @@ describe('create-admin CLI wrapper (real process, test database)', () => {
     N8N_WEBHOOK_BASE_URL: 'http://localhost:5678',
     N8N_WEBHOOK_HMAC_SECRET: 'x'.repeat(40),
     JWT_ACCESS_SECRET: 'a'.repeat(40),
-    JWT_REFRESH_SECRET: 'b'.repeat(40),
     LOGIN_THROTTLE_SECRET: 'c'.repeat(40),
     WEB_BASE_URL: WEB,
   });

@@ -3,7 +3,7 @@
 ## Antes de empezar la Fase 1
 
 - [x] Crear `infra/scripts/generate-env.sh`: genera un `.env` a partir de `.env.example` reemplazando cada secreto por un valor aleatorio (`openssl rand -hex`), sin pisar un `.env` existente salvo con confirmación explícita.
-  - Secretos a generar: `POSTGRES_PASSWORD`, `N8N_DB_PASSWORD`, `N8N_ENCRYPTION_KEY`, `N8N_WEBHOOK_HMAC_SECRET`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `LOGIN_THROTTLE_SECRET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`.
+  - Secretos a generar: `POSTGRES_PASSWORD`, `N8N_DB_PASSWORD`, `N8N_ENCRYPTION_KEY`, `N8N_WEBHOOK_HMAC_SECRET`, `JWT_ACCESS_SECRET`, `LOGIN_THROTTLE_SECRET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`.
   - `DATABASE_URL` tiene que armarse con la misma contraseña que `POSTGRES_PASSWORD` (puerto `5434`).
 - [ ] Regenerar los secretos reales. **Orden obligatorio**:
   1. `docker compose --env-file .env -f infra/docker-compose.yml down -v` (borra los volúmenes).
@@ -15,6 +15,7 @@
 ## Antes del merge de la Fase 1
 
 - [ ] Agregar `LOGIN_THROTTLE_SECRET` a `.env.example` y a tu `.env` real. Es obligatoria (mínimo 32 caracteres, sin valor por defecto): sin ella la API, los scripts (`create-admin`) y `infra/scripts/generate-env.sh` no arrancan. En `.env.example` va con el estilo de placeholder de la plantilla (por ejemplo `LOGIN_THROTTLE_SECRET=<generate-with-openssl-rand-hex-32>`); en `.env`, un valor real (`openssl rand -hex 32`).
+- [ ] Borrar la línea `JWT_REFRESH_SECRET=` de `.env.example` (y, si querés, de tu `.env`). Ya no se usa: los refresh tokens son valores aleatorios opacos guardados como SHA-256, así que no hay secreto de firma para ellos. Mientras siga ahí no rompe nada (la API la ignora y `generate-env.sh` la copia tal cual), pero sugiere un diseño que el código no tiene.
 - [ ] Opcional: agregar `TRUST_PROXY` a `.env.example` comentada con su valor por defecto (`# TRUST_PROXY=false`). Acepta `false` o un entero positivo (cantidad de proxies de confianza); `true` se rechaza a propósito.
 
 ## Fase 4

@@ -20,7 +20,6 @@ const validEnv: NodeJS.ProcessEnv = {
   N8N_WEBHOOK_BASE_URL: 'http://localhost:5678/webhook',
   N8N_WEBHOOK_HMAC_SECRET: 'x'.repeat(32),
   JWT_ACCESS_SECRET: 'a'.repeat(32),
-  JWT_REFRESH_SECRET: 'b'.repeat(32),
   LOGIN_THROTTLE_SECRET: 'c'.repeat(32),
 };
 

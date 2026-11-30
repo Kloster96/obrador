@@ -62,8 +62,11 @@ const envSchema = z.object({
   N8N_WEBHOOK_BASE_URL: z.string().url(),
   N8N_WEBHOOK_HMAC_SECRET: z.string().min(32, 'must be at least 32 characters'),
 
+  /**
+   * Signs access tokens (HS256). There is no refresh signing secret: refresh tokens are opaque
+   * random values stored as SHA-256 hashes. A leftover JWT_REFRESH_SECRET line is ignored.
+   */
   JWT_ACCESS_SECRET: z.string().min(32, 'must be at least 32 characters'),
-  JWT_REFRESH_SECRET: z.string().min(32, 'must be at least 32 characters'),
 
   /** Key of the HMAC that identifies an email in the login throttle table. Required, no default. */
   LOGIN_THROTTLE_SECRET: z.string().min(32, 'must be at least 32 characters'),

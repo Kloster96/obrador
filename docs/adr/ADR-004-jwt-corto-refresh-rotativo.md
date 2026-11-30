@@ -8,17 +8,17 @@ El frontend es una SPA (PWA) que habla con la API por HTTP. Necesitamos sesiones
 
 ## Decisión
 
-| Tema               | Decisión                                                                                                                                                    |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Access token       | JWT HS256 de **15 min** (`sub`, `org`, `role`, `sid`), en la memoria del frontend y en el header `Authorization`. Nunca en `localStorage`.                  |
-| Refresh token      | 32 bytes aleatorios, guardado como **SHA-256**, en cookie `httpOnly`, `SameSite=Strict`, `Path=/api/auth`, `Secure` en producción. **Se rota en cada uso.** |
-| Detección de reuso | Si llega un refresh ya rotado, se revoca **toda la familia** (la sesión) y se audita `AUTH_REFRESH_REUSE_DETECTED`.                                         |
-| Período de gracia  | Un token recién rotado se acepta **una vez** durante **30 s** (carreras entre pestañas): devuelve solo un access token, sin cookie nueva.                   |
-| CSRF               | `SameSite=Strict` + header obligatorio `X-Requested-With: obrador` en refresh y logout.                                                                     |
-| Vida de la sesión  | Refresh de 30 días deslizantes; ADMIN y HSE mueren tras 8 h sin actividad.                                                                                  |
-| Contraseñas        | **argon2id** (19 MiB, 2 pasadas, 1 hilo en producción), política de largo sin reglas de composición y lista de contraseñas comunes.                         |
-| Bloqueo de login   | Clave `HMAC-SHA256(LOGIN_THROTTLE_SECRET, email normalizado)`; 5 fallos, 15 min; `423` idéntico para emails existentes e inexistentes.                      |
-| Rol del usuario    | `requireAuth` recarga al usuario en cada request: el rol y la baja se aplican ya, aunque el token siga vigente.                                             |
+| Tema               | Decisión                                                                                                                                                                                                                                              |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Access token       | JWT HS256 de **15 min** (`sub`, `org`, `role`, `sid`), en la memoria del frontend y en el header `Authorization`. Nunca en `localStorage`.                                                                                                            |
+| Refresh token      | 32 bytes aleatorios, guardado como **SHA-256**, en cookie `httpOnly`, `SameSite=Strict`, `Path=/api/auth`, `Secure` en producción. **Se rota en cada uso.** Es un valor opaco (no un JWT), así que no existe un secreto de firma para refresh tokens. |
+| Detección de reuso | Si llega un refresh ya rotado, se revoca **toda la familia** (la sesión) y se audita `AUTH_REFRESH_REUSE_DETECTED`.                                                                                                                                   |
+| Período de gracia  | Un token recién rotado se acepta **una vez** durante **30 s** (carreras entre pestañas): devuelve solo un access token, sin cookie nueva.                                                                                                             |
+| CSRF               | `SameSite=Strict` + header obligatorio `X-Requested-With: obrador` en refresh y logout.                                                                                                                                                               |
+| Vida de la sesión  | Refresh de 30 días deslizantes; ADMIN y HSE mueren tras 8 h sin actividad.                                                                                                                                                                            |
+| Contraseñas        | **argon2id** (19 MiB, 2 pasadas, 1 hilo en producción), política de largo sin reglas de composición y lista de contraseñas comunes.                                                                                                                   |
+| Bloqueo de login   | Clave `HMAC-SHA256(LOGIN_THROTTLE_SECRET, email normalizado)`; 5 fallos, 15 min; `423` idéntico para emails existentes e inexistentes.                                                                                                                |
+| Rol del usuario    | `requireAuth` recarga al usuario en cada request: el rol y la baja se aplican ya, aunque el token siga vigente.                                                                                                                                       |
 
 ## Alternativas
 
