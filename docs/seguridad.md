@@ -177,7 +177,7 @@ Cada ítem dice qué se decidió, por qué y cómo se mitiga.
 
 ### h) Excepción de consulta cruda en el guard del último ADMIN
 
-- La regla "la organización conserva al menos un ADMIN activo" necesita bloquear filas (`SELECT ... FOR UPDATE`) dentro de una transacción interactiva, que el cliente aislado rechaza a propósito. Es **la única excepción**, en un solo módulo (`accounts/last-admin-guard.ts`), con tres condiciones obligatorias y tests que las vigilan. Detalle en [ADR-005](adr/ADR-005-multi-tenant-logico-por-organizacion.md).
+- La regla "la organización conserva al menos un ADMIN activo" necesita bloquear filas con una consulta cruda (`SELECT ... FOR UPDATE`), que el cliente aislado rechaza a propósito. Es **la única excepción**, en un solo módulo (`accounts/last-admin-guard.ts`), con tres condiciones obligatorias y tests que las vigilan. Detalle en [ADR-005](adr/ADR-005-multi-tenant-logico-por-organizacion.md).
 
 ### i) El rate limit en memoria es por instancia
 
@@ -198,6 +198,13 @@ Cada ítem dice qué se decidió, por qué y cómo se mitiga.
 - **Mitigaciones:** es una acción autenticada y solo de ADMIN; cada intento fallido queda auditado como `AUTH_USER_CREATE_CONFLICT` (actor e IP, **sin** el email), así el sondeo se puede detectar; cada sondeo que "no acierta" crea un usuario real y le manda una invitación, lo que es ruidoso y queda auditado como `AUTH_USER_CREATED`; y el endpoint tiene rate limit por usuario (30 por hora).
 - **Arreglo futuro:** unicidad del email por organización (el login tendría que identificar la organización) o un flujo de alta solo por invitación en el que la persona reclama la cuenta sin que el ADMIN sepa si ya existía.
 - **Test:** `test/accounts/invite.test.ts`.
+
+### l) Rotación y revocación serializadas por usuario
+
+- **Qué pasaba:** la rotación del refresh marca el token viejo y recién después inserta el sucesor. Si un logout, un cambio o recupero de contraseña, una baja, una revocación de sesiones (propia o del ADMIN) o la detección de reuso caía justo entre esos dos pasos, no veía al sucesor y el sucesor nacía **vivo por 30 días**. Ejemplo: cerrás sesión en una pestaña mientras otra está refrescando; el logout responde `204` y la otra pestaña recibe una cookie válida.
+- **Cómo se arregló:** la rotación y **todas** las revocaciones corren dentro de una transacción del cliente aislado que **primero escribe la fila del usuario** (`auth/session-lock.ts`). Esa escritura toma el bloqueo de fila de Postgres, así que la segunda operación espera a que la primera confirme: una revocación que llega después ve al sucesor y lo revoca; una rotación que llega después relee su token y lo encuentra revocado. Una transacción sola no alcanzaba: con READ COMMITTED la revocación no ve un sucesor sin confirmar. Sin consultas crudas: el cliente aislado sigue filtrando por organización dentro de la transacción.
+- **Qué cuesta:** cada rotación hace dos escrituras sobre la fila del usuario (el bloqueo, que toca `User.updatedAt`, y el sucesor en `RefreshToken`), y los refresh de un mismo usuario se atienden de a uno. argon2 se calcula **antes** de tomar el bloqueo y la auditoría se escribe **después** de confirmar, para no retener la fila.
+- **Tests:** `test/auth/session-serialization.test.ts` frena una rotación entre la marca y el inserto, dispara cada revocación en ese hueco y comprueba que no queda ningún token vivo. Sin el bloqueo fallan logout, cambio de contraseña, revocación de la sesión propia y detección de reuso; las revocaciones de todas las sesiones (recupero, baja, revocación del ADMIN) pasan igual por otro motivo (esperan el bloqueo de fila del token marcado y su segunda sentencia ve al sucesor), pero fallaban antes del arreglo.
 
 ## Fuera de alcance
 

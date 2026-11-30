@@ -16,12 +16,12 @@ Obrador lo usan varias contratistas (organizaciones) sobre la misma instalación
 
 ### Fail-closed
 
-| Situación                                                         | Comportamiento                     |
-| ----------------------------------------------------------------- | ---------------------------------- |
-| Consulta cruda (`$queryRaw`, `$executeRaw` y variantes `Unsafe`)  | Lanza error: no se puede aislar    |
-| Escrituras anidadas (`connect`, `create`, `deleteMany` en `data`) | Lanza error                        |
-| `$transaction` interactiva                                        | No se ofrece en el cliente aislado |
-| Operación desconocida                                             | Lanza error (se niega por defecto) |
+| Situación                                                         | Comportamiento                                                                                     |
+| ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Consulta cruda (`$queryRaw`, `$executeRaw` y variantes `Unsafe`)  | Lanza error: no se puede aislar                                                                    |
+| Escrituras anidadas (`connect`, `create`, `deleteMany` en `data`) | Lanza error                                                                                        |
+| `$transaction` interactiva                                        | Mantiene el aislamiento dentro de la transacción; solo se permite en `auth/session-lock.ts` (test) |
+| Operación desconocida                                             | Lanza error (se niega por defecto)                                                                 |
 
 ### Allowlist del cliente sin aislar
 
@@ -40,7 +40,7 @@ La elegida es la de menor costo operativo que cierra el riesgo principal. **Lím
 
 ## EXCEPCIÓN: el guard del último ADMIN
 
-La regla "la organización conserva al menos un ADMIN activo" no se puede cumplir con contar y después escribir: dos ADMIN que se desactivan o degradan a la vez pasan los dos el chequeo y la organización queda sin ADMIN. Hay que bloquear las filas (`SELECT ... FOR UPDATE`) dentro de una transacción, y el cliente aislado rechaza ambas cosas a propósito.
+La regla "la organización conserva al menos un ADMIN activo" no se puede cumplir con contar y después escribir: dos ADMIN que se desactivan o degradan a la vez pasan los dos el chequeo y la organización queda sin ADMIN. Hay que bloquear las filas (`SELECT ... FOR UPDATE`) dentro de una transacción, y el cliente aislado rechaza las consultas crudas a propósito.
 
 **Solución:** un único módulo, `apps/api/src/accounts/last-admin-guard.ts`, usa el cliente sin aislar dentro de `prisma.$transaction`: bloquea los ADMIN activos de la organización, vuelve a contar y recién entonces escribe. Cubre la desactivación y el cambio de rol que saca a alguien de ADMIN. Es una excepción **deliberada y documentada**, válida solo mientras se cumplan estas tres condiciones, **las tres obligatorias**:
 

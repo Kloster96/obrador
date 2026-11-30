@@ -1,0 +1,62 @@
+import type { ScopedPrisma } from '../db/scoped-prisma.js';
+import { AppError } from '../http/errors.js';
+
+/**
+ * Per-user serialization of refresh rotation and session revocation.
+ *
+ * Rotation claims the old token and inserts its successor; every revocation is an
+ * `updateMany where revokedAt is null` over a family or a user. Without serialization a revocation
+ * that commits between the claim and the insert misses the successor, which is then born live.
+ * A transaction alone does not fix it: under READ COMMITTED the revocation cannot see the
+ * uncommitted successor. So both sides first WRITE the user's row inside an interactive
+ * transaction of the scoped client: Postgres row lock, the second caller waits until the first
+ * commits and then sees its committed state.
+ *
+ *  - Revocation after rotation: sees and revokes the committed successor.
+ *  - Rotation after revocation: re-reads its token under the lock and finds it revoked.
+ *
+ * The lock write touches `User.updatedAt` (one extra write per rotation or revocation; login
+ * already touches the row via lastLoginAt). Keep the work short: no password hashing, no email,
+ * no audit writes while the lock is held (use `defer`).
+ *
+ * The scoped client keeps its organization filter inside the transaction (tested), so another
+ * organization's user id locks nothing. This is the only interactive transaction allowed on the
+ * scoped client (test/auth/session-serialization.test.ts).
+ */
+
+type TransactionFn = Extract<
+  Parameters<ScopedPrisma['$transaction']>[0],
+  (...args: never[]) => unknown
+>;
+/** The scoped client inside the locked transaction. */
+export type SessionTx = Parameters<TransactionFn>[0];
+
+/** Queues work (audit writes) to run after the transaction commits. */
+export type Defer = (work: () => Promise<unknown>) => void;
+
+/**
+ * Runs `work` while holding the row lock of `userId` (scoped to `db`'s organization).
+ * An `AppError` thrown by `work` does NOT roll back what it already wrote (same semantics as the
+ * unlocked code: e.g. reuse detection revokes the family and then answers 401); it is rethrown
+ * after the commit. Any other error rolls back.
+ */
+export async function withSessionLock<T>(
+  db: ScopedPrisma,
+  userId: string,
+  work: (tx: SessionTx, defer: Defer) => Promise<T>,
+  at: Date = new Date(),
+): Promise<T> {
+  const deferred: Array<() => Promise<unknown>> = [];
+  const outcome = await db.$transaction(async (tx): Promise<{ value: T } | { error: AppError }> => {
+    await tx.user.updateMany({ where: { id: userId }, data: { updatedAt: at } });
+    try {
+      return { value: await work(tx, (job) => deferred.push(job)) };
+    } catch (error) {
+      if (error instanceof AppError) return { error };
+      throw error;
+    }
+  });
+  for (const job of deferred) await job();
+  if ('error' in outcome) throw outcome.error;
+  return outcome.value;
+}

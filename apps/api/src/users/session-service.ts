@@ -2,6 +2,7 @@ import type { AuthUser, SessionDto } from '@obrador/shared';
 import type { AuditService } from '../audit/audit-service.js';
 import type { ClientInfo } from '../auth/auth-service.js';
 import type { ScopedPrisma } from '../db/scoped-prisma.js';
+import { withSessionLock } from '../auth/session-lock.js';
 import { liveTokenWhere } from '../auth/session-policy.js';
 import { notFound } from '../http/errors.js';
 import { describeDevice } from './device-label.js';
@@ -55,10 +56,18 @@ export function createSessionService(deps: {
     },
 
     async revoke({ db, user, client }, sessionId) {
-      const result = await db.refreshToken.updateMany({
-        where: { familyId: sessionId, userId: user.id, revokedAt: null },
-        data: { revokedAt: now() },
-      });
+      // Under the user's session lock, so a rotation in flight cannot slip a live successor past
+      // this revocation (auth/session-lock.ts).
+      const result = await withSessionLock(
+        db,
+        user.id,
+        (tx) =>
+          tx.refreshToken.updateMany({
+            where: { familyId: sessionId, userId: user.id, revokedAt: null },
+            data: { revokedAt: now() },
+          }),
+        now(),
+      );
       if (result.count === 0) throw notFound('No encontramos esa sesión.');
       await deps.audit.record({
         organizationId: user.organizationId,

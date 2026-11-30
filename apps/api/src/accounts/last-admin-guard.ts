@@ -9,7 +9,7 @@ import { AppError } from '../http/errors.js';
  * count-then-update: two concurrent requests (two ADMINs deactivating or demoting each other) can
  * both see "another ADMIN exists" and leave the organization with none. The fix is a transaction
  * that locks the organization's active ADMIN rows (SELECT ... FOR UPDATE), re-checks, and only then
- * writes. The scoped client refuses raw queries and interactive transactions on purpose, so this
+ * writes. The scoped client refuses raw queries (FOR UPDATE needs one) on purpose, so this
  * ONE small module uses the unscoped client. It stays safe under three mandatory conditions:
  *
  *  1. The raw query is `$queryRaw` with the `Prisma.sql` tagged template (parameters only).

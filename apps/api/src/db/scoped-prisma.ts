@@ -22,8 +22,9 @@ import type { PrismaClient } from './client.js';
  *    Raw SQL is forbidden in business code.
  *  - Nested relation writes (connect, create, deleteMany... inside `data`) throw, because they
  *    would reach other models without the injection. Write each model with its own call.
- *  - Interactive transactions ($transaction) are not available on the extended client; use
- *    the operations above one by one.
+ *  - Interactive transactions ($transaction(async tx => ...)) keep the same scope inside `tx`, but
+ *    business code must not open them: the only allowed one is the per-user session lock in
+ *    auth/session-lock.ts (enforced by test/auth/session-serialization.test.ts).
  */
 
 const RAW_OPERATIONS = [

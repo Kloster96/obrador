@@ -1,5 +1,6 @@
 import type { ScopedPrisma } from '../db/scoped-prisma.js';
 import type { Role } from '@obrador/shared';
+import { withSessionLock } from '../auth/session-lock.js';
 import { liveTokenWhere } from '../auth/session-policy.js';
 import { generateToken, hashToken } from '../auth/tokens.js';
 
@@ -54,13 +55,22 @@ export async function revokeAllSessions(
   user: { id: string; role: Role },
   now: Date,
 ): Promise<number> {
-  const live = await db.refreshToken.updateMany({
-    where: { userId: user.id, ...liveTokenWhere(user.role, now) },
-    data: { revokedAt: now },
-  });
-  await db.refreshToken.updateMany({
-    where: { userId: user.id, revokedAt: null },
-    data: { revokedAt: now },
-  });
-  return live.count;
+  // Under the user's session lock: a rotation in flight commits its successor first, and this
+  // revocation then sees it (auth/session-lock.ts).
+  return withSessionLock(
+    db,
+    user.id,
+    async (tx) => {
+      const live = await tx.refreshToken.updateMany({
+        where: { userId: user.id, ...liveTokenWhere(user.role, now) },
+        data: { revokedAt: now },
+      });
+      await tx.refreshToken.updateMany({
+        where: { userId: user.id, revokedAt: null },
+        data: { revokedAt: now },
+      });
+      return live.count;
+    },
+    now,
+  );
 }
