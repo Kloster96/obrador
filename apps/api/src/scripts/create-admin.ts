@@ -1,5 +1,6 @@
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
+import { normalizeCuit } from '@obrador/shared';
 import { z } from 'zod';
 import { buildInviteLink } from '../accounts/links.js';
 import { INVITE_TTL_MS } from '../accounts/user-tokens.js';
@@ -19,10 +20,15 @@ import { createPrismaClient, type PrismaClient } from '../db/client.js';
 
 const inputSchema = z.object({
   orgName: z.string().trim().min(2).max(200),
-  cuit: z
-    .string()
-    .trim()
-    .regex(/^\d{2}-?\d{8}-?\d$/, 'must look like 30-12345678-9'),
+  // Both 30-12345678-9 and 30123456789 are accepted; the canonical (dashed) form is what is stored.
+  cuit: z.string().transform((value, ctx) => {
+    const cuit = normalizeCuit(value);
+    if (cuit === null) {
+      ctx.addIssue({ code: 'custom', message: 'must look like 30-12345678-9 or 30123456789' });
+      return z.NEVER;
+    }
+    return cuit;
+  }),
   email: z.string().trim().toLowerCase().pipe(z.email().max(254)),
   firstName: z.string().trim().min(1).max(100),
   lastName: z.string().trim().min(1).max(100),
@@ -68,23 +74,34 @@ export interface CreateAdminResult {
   organizationCreated: boolean;
 }
 
-/** Testable core. Throws when the email already exists (in any organization). */
+/**
+ * Testable core. Throws when the email already exists (in any organization). Organization.taxId
+ * is unique and stored canonical, so the organization is found-or-created with an atomic
+ * INSERT ... ON CONFLICT DO NOTHING plus a re-find: concurrent runs for the same CUIT, in any
+ * spelling, end with a single organization, and a failure later in the transaction rolls the
+ * organization back too.
+ */
 export async function createAdmin(
   prisma: PrismaClient,
   input: CreateAdminInput,
   options: { webBaseUrl: string },
 ): Promise<CreateAdminResult> {
   const email = input.email.toLowerCase();
+  const cuit = normalizeCuit(input.cuit);
+  if (cuit === null) throw new Error('El CUIT no es válido: no se creó nada.');
   if (await prisma.user.findUnique({ where: { email } })) {
     throw new Error('Ya existe un usuario con ese email: no se creó nada.');
   }
 
   const token = generateToken();
   const result = await prisma.$transaction(async (tx) => {
-    const existing = await tx.organization.findFirst({ where: { taxId: input.cuit } });
-    const organization =
-      existing ??
-      (await tx.organization.create({ data: { legalName: input.orgName, taxId: input.cuit } }));
+    // INSERT ... ON CONFLICT DO NOTHING (never a unique violation, which would abort the
+    // transaction), then read the winner back: it is committed by the time this statement ends.
+    const inserted = await tx.organization.createMany({
+      data: [{ legalName: input.orgName, taxId: cuit }],
+      skipDuplicates: true,
+    });
+    const organization = await tx.organization.findUniqueOrThrow({ where: { taxId: cuit } });
     const user = await tx.user.create({
       data: {
         organizationId: organization.id,
@@ -103,7 +120,11 @@ export async function createAdmin(
         expiresAt: new Date(Date.now() + INVITE_TTL_MS),
       },
     });
-    return { organizationId: organization.id, userId: user.id, organizationCreated: !existing };
+    return {
+      organizationId: organization.id,
+      userId: user.id,
+      organizationCreated: inserted.count === 1,
+    };
   });
 
   return { ...result, link: buildInviteLink(options.webBaseUrl, token) };

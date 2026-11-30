@@ -74,6 +74,51 @@ describe('createAdmin', () => {
     expect(await db.user.count()).toBe(2);
   });
 
+  it('resolves the same organization for a CUIT with and without dashes', async () => {
+    await createAdmin(db, { ...input, cuit: '30-12345678-9' }, { webBaseUrl: WEB });
+    const second = await createAdmin(
+      db,
+      { ...input, cuit: '30123456789', email: 'otra@montajes.example.test' },
+      { webBaseUrl: WEB },
+    );
+
+    expect(second.organizationCreated).toBe(false);
+    const orgs = await db.organization.findMany();
+    expect(orgs).toHaveLength(1);
+    expect(orgs[0]?.taxId).toBe('30-12345678-9'); // ONE canonical form is stored
+    expect(await db.user.count()).toBe(2);
+
+    // And the other way around: stored from the compact spelling, found with dashes.
+    await createAdmin(
+      db,
+      { ...input, cuit: '20111111111', email: 'c@montajes.example.test' },
+      { webBaseUrl: WEB },
+    );
+    await createAdmin(
+      db,
+      { ...input, cuit: '20-11111111-1', email: 'd@montajes.example.test' },
+      { webBaseUrl: WEB },
+    );
+    expect(await db.organization.count({ where: { taxId: '20-11111111-1' } })).toBe(1);
+    expect(await db.organization.count()).toBe(2);
+  });
+
+  it('ends with ONE organization when several runs with the same CUIT race', async () => {
+    const spellings = ['30-12345678-9', '30123456789'];
+    const runs = Array.from({ length: 6 }, (_, i) =>
+      createAdmin(
+        db,
+        { ...input, cuit: spellings[i % 2]!, email: `race${i}@montajes.example.test` },
+        { webBaseUrl: WEB },
+      ),
+    );
+    const results = await Promise.all(runs);
+
+    expect(await db.organization.count()).toBe(1);
+    expect(await db.user.count()).toBe(6);
+    expect(new Set(results.map((r) => r.organizationId)).size).toBe(1);
+  });
+
   it('refuses an email that already exists (in any organization) and changes nothing', async () => {
     const existing = await createTestUser(db, { label: 'taken' });
     const before = await db.organization.count();
@@ -117,6 +162,11 @@ describe('parseCreateAdminArgs', () => {
       firstName: 'Mariana',
       lastName: 'Quiroga',
     });
+  });
+
+  it('normalizes the CUIT to its canonical form', () => {
+    const compact = argv.map((a) => (a === '30-12345678-9' ? '30123456789' : a));
+    expect(parseCreateAdminArgs(compact).cuit).toBe('30-12345678-9');
   });
 
   it('rejects missing flags, bad emails, bad CUITs and unknown flags', () => {

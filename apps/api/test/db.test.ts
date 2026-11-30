@@ -43,4 +43,13 @@ describe('test database', () => {
     await resetDatabase();
     expect(await db.organization.count()).toBe(0);
   });
+
+  it('does not allow two organizations with the same taxId', async () => {
+    const db = getTestPrisma();
+    await resetDatabase();
+    await db.organization.create({ data: { legalName: 'Uno S.A.', taxId: '30-12345678-9' } });
+    await expect(
+      db.organization.create({ data: { legalName: 'Dos S.A.', taxId: '30-12345678-9' } }),
+    ).rejects.toMatchObject({ code: 'P2002' });
+  });
 });

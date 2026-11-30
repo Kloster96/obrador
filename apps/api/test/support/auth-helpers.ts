@@ -1,5 +1,6 @@
 import type { PrismaClient } from '../../src/db/client.js';
 import { createPasswordHasher } from '../../src/auth/password-hasher.js';
+import { nextTaxId } from './factories.js';
 
 /** Light argon2 parameters: hashing in tests must stay fast. */
 export const testHasher = createPasswordHasher('test');
@@ -30,7 +31,7 @@ export async function createTestUser(
     options.organizationId ??
     (
       await db.organization.create({
-        data: { legalName: `Org ${options.label} S.A.`, taxId: '30-00000000-0' },
+        data: { legalName: `Org ${options.label} S.A.`, taxId: nextTaxId() },
       })
     ).id;
   const email = `${options.label.toLowerCase()}@example.test`;
