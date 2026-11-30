@@ -26,51 +26,85 @@ const trustProxySchema = z
   )
   .transform((value): false | number => (value === 'false' ? false : Number(value)));
 
-const envSchema = z.object({
-  NODE_ENV: z.enum(['development', 'test', 'production']),
-  PORT: z.coerce.number().int().min(1).max(65535).default(3000),
-  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+const booleanFlag = z
+  .enum(['true', 'false'])
+  .default('false')
+  .transform((v) => v === 'true');
 
-  /** Browser origin allowed by CORS (the web app). */
-  WEB_ORIGIN: originSchema.default('http://localhost:5173'),
-  /** Base URL used to build links inside emails (invitations, password recovery). */
-  WEB_BASE_URL: originSchema.default('http://localhost:5173'),
-  /** Number of reverse proxies in front of the API (see trustProxySchema). */
-  TRUST_PROXY: trustProxySchema,
-  /** Requests running longer than this are aborted with 503. */
-  REQUEST_TIMEOUT_MS: z.coerce.number().int().min(1000).max(300_000).default(30_000),
+const envSchema = z
+  .object({
+    NODE_ENV: z.enum(['development', 'test', 'production']),
+    PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+    LOG_LEVEL: z
+      .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
+      .default('info'),
 
-  SMTP_HOST: z.string().min(1).default('localhost'),
-  SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(1025),
-  MAIL_FROM: z.string().min(3).default('Obrador <no-reply@obrador.local>'),
+    /** Browser origin allowed by CORS (the web app). */
+    WEB_ORIGIN: originSchema.default('http://localhost:5173'),
+    /** Base URL used to build links inside emails (invitations, password recovery). */
+    WEB_BASE_URL: originSchema.default('http://localhost:5173'),
+    /** Number of reverse proxies in front of the API (see trustProxySchema). */
+    TRUST_PROXY: trustProxySchema,
+    /** Requests running longer than this are aborted with 503. */
+    REQUEST_TIMEOUT_MS: z.coerce.number().int().min(1000).max(300_000).default(30_000),
 
-  DATABASE_URL: z
-    .string()
-    .min(1)
-    .regex(/^postgres(ql)?:\/\//, 'must start with postgresql://'),
+    SMTP_HOST: z.string().min(1).default('localhost'),
+    SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(1025),
+    MAIL_FROM: z.string().min(3).default('Obrador <no-reply@obrador.local>'),
+    /** Implicit TLS from the first byte (usually port 465). */
+    SMTP_SECURE: booleanFlag,
+    /** Refuse to send unless the server upgrades with STARTTLS (usually port 587). */
+    SMTP_REQUIRE_TLS: booleanFlag,
+    /** Relay credentials: optional, but both or none. SMTP_PASS is a secret (redacted in logs). */
+    SMTP_USER: z.string().min(1).optional(),
+    SMTP_PASS: z.string().min(1).optional(),
 
-  S3_ENDPOINT: z.string().url(),
-  S3_REGION: z.string().min(1).default('us-east-1'),
-  S3_FORCE_PATH_STYLE: z
-    .enum(['true', 'false'])
-    .default('true')
-    .transform((v) => v === 'true'),
-  S3_ACCESS_KEY: z.string().min(3),
-  S3_SECRET_KEY: z.string().min(8),
-  S3_BUCKET: z.string().min(3),
+    DATABASE_URL: z
+      .string()
+      .min(1)
+      .regex(/^postgres(ql)?:\/\//, 'must start with postgresql://'),
 
-  N8N_WEBHOOK_BASE_URL: z.string().url(),
-  N8N_WEBHOOK_HMAC_SECRET: z.string().min(32, 'must be at least 32 characters'),
+    S3_ENDPOINT: z.string().url(),
+    S3_REGION: z.string().min(1).default('us-east-1'),
+    S3_FORCE_PATH_STYLE: z
+      .enum(['true', 'false'])
+      .default('true')
+      .transform((v) => v === 'true'),
+    S3_ACCESS_KEY: z.string().min(3),
+    S3_SECRET_KEY: z.string().min(8),
+    S3_BUCKET: z.string().min(3),
 
-  /**
-   * Signs access tokens (HS256). There is no refresh signing secret: refresh tokens are opaque
-   * random values stored as SHA-256 hashes. A leftover JWT_REFRESH_SECRET line is ignored.
-   */
-  JWT_ACCESS_SECRET: z.string().min(32, 'must be at least 32 characters'),
+    N8N_WEBHOOK_BASE_URL: z.string().url(),
+    N8N_WEBHOOK_HMAC_SECRET: z.string().min(32, 'must be at least 32 characters'),
 
-  /** Key of the HMAC that identifies an email in the login throttle table. Required, no default. */
-  LOGIN_THROTTLE_SECRET: z.string().min(32, 'must be at least 32 characters'),
-});
+    /**
+     * Signs access tokens (HS256). There is no refresh signing secret: refresh tokens are opaque
+     * random values stored as SHA-256 hashes. A leftover JWT_REFRESH_SECRET line is ignored.
+     */
+    JWT_ACCESS_SECRET: z.string().min(32, 'must be at least 32 characters'),
+
+    /** Key of the HMAC that identifies an email in the login throttle table. Required, no default. */
+    LOGIN_THROTTLE_SECRET: z.string().min(32, 'must be at least 32 characters'),
+  })
+  .superRefine((env, ctx) => {
+    // Invitation and reset emails carry bearer links: they must not cross the network in clear.
+    // Development uses Mailpit on localhost without TLS; production must enable one of the two.
+    if (env.NODE_ENV === 'production' && !env.SMTP_SECURE && !env.SMTP_REQUIRE_TLS) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['SMTP_SECURE'],
+        message:
+          'production requires TLS for SMTP: set SMTP_SECURE=true or SMTP_REQUIRE_TLS=true (email links are bearer tokens)',
+      });
+    }
+    if ((env.SMTP_USER === undefined) !== (env.SMTP_PASS === undefined)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: [env.SMTP_USER === undefined ? 'SMTP_USER' : 'SMTP_PASS'],
+        message: 'SMTP_USER and SMTP_PASS must be set together',
+      });
+    }
+  });
 
 export type Env = z.infer<typeof envSchema>;
 
@@ -91,7 +125,8 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
 
   const problems = result.error.issues.map((issue) => {
     const name = issue.path.join('.') || '(root)';
-    const missing = source[name] === undefined;
+    // Cross-field rules (custom issues) explain themselves even when the variable is unset.
+    const missing = source[name] === undefined && issue.code !== 'custom';
     return missing ? `${name}: missing` : `${name}: ${issue.message}`;
   });
   throw new EnvValidationError(problems);

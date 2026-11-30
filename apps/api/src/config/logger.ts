@@ -14,6 +14,9 @@ const SENSITIVE_KEYS = [
   'cookie',
   'set-cookie',
   'authorization',
+  // SMTP relay credentials (env var and the nodemailer `auth.pass` option).
+  'SMTP_PASS',
+  'pass',
 ];
 
 export const REDACT_PATHS = [

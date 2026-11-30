@@ -181,6 +181,14 @@ Cada ítem dice qué se decidió, por qué y cómo se mitiga.
 
 - Con varias instancias de la API el límite efectivo se multiplica. Hoy hay una sola instancia. **Mitigación futura:** store compartido (Redis o Postgres) si se escala horizontalmente. Ver [fuera de alcance](#fuera-de-alcance).
 
+### j) SMTP sin TLS en desarrollo, TLS obligatorio en producción
+
+- **Por qué importa:** los mails de invitación y de recuperación llevan enlaces con tokens al portador; quien los lea en tránsito puede activar o tomar la cuenta.
+- **Desarrollo:** Mailpit en `localhost:1025`, sin TLS y sin credenciales (`SMTP_SECURE=false`, `SMTP_REQUIRE_TLS=false` por defecto). El tráfico no sale de la máquina.
+- **Producción:** la API **no arranca** con `NODE_ENV=production` si no está `SMTP_SECURE=true` (TLS implícito, puerto 465) o `SMTP_REQUIRE_TLS=true` (STARTTLS obligatorio, puerto 587). Para un relay autenticado van `SMTP_USER` y `SMTP_PASS`, las dos juntas o ninguna; `SMTP_PASS` es un secreto y se redacta en los logs.
+- **Pendiente:** configurar el relay real en la Fase 8 (`docs/checklist-pendientes.md`).
+- **Tests:** `test/env.test.ts`, `test/mail/mail.test.ts`, `test/logger.test.ts`.
+
 ## Fuera de alcance
 
 | Tema                               | Cuándo / por qué                                                |

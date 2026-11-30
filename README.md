@@ -62,6 +62,9 @@ El enlace de invitación (72 h, un solo uso) se abre en el navegador para elegir
 | `WEB_BASE_URL`            | No               | `http://localhost:5173`            | Base de los enlaces de los emails.                                                                    |
 | `SMTP_HOST` / `SMTP_PORT` | No               | `localhost` / `1025`               | Servidor de correo (Mailpit en desarrollo).                                                           |
 | `MAIL_FROM`               | No               | `Obrador <no-reply@obrador.local>` | Remitente de los emails.                                                                              |
+| `SMTP_SECURE`             | No               | `false`                            | TLS implícito (puerto 465). En producción tiene que estar esta o `SMTP_REQUIRE_TLS=true`.             |
+| `SMTP_REQUIRE_TLS`        | No               | `false`                            | Exige STARTTLS (puerto 587).                                                                          |
+| `SMTP_USER` / `SMTP_PASS` | No (secreto)     | —                                  | Credenciales del relay SMTP; las dos juntas o ninguna.                                                |
 | `REQUEST_TIMEOUT_MS`      | No               | `30000`                            | Tiempo máximo de un request.                                                                          |
 
 Para ver si quedó todo sano:

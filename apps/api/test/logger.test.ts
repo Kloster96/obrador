@@ -42,6 +42,8 @@ describe('logger redaction', () => {
         res: { headers: { 'set-cookie': ['refresh_token=zzz; HttpOnly'] } },
         headers: { 'set-cookie': 'refresh_token=yyy' },
         body: { newPassword: 'N3w-pass-123', currentPassword: 'Old-pass-123' },
+        SMTP_PASS: 'smtp-secret-1',
+        smtp: { SMTP_PASS: 'smtp-secret-2', pass: 'smtp-secret-3' },
       },
       'event',
     );
@@ -58,6 +60,9 @@ describe('logger redaction', () => {
       'yyy',
       'N3w-pass-123',
       'Old-pass-123',
+      'smtp-secret-1',
+      'smtp-secret-2',
+      'smtp-secret-3',
     ]) {
       expect(raw).not.toContain(secret);
     }

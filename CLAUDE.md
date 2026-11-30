@@ -47,6 +47,8 @@ Validated with Zod at startup (`apps/api/src/config/env.ts`); the API does not s
 | `TRUST_PROXY`                         | Default `false`. `false` or a positive integer (trusted proxy hops, `1` behind Caddy). `true` is rejected (spoofable XFF)                                      |
 | `WEB_ORIGIN`, `WEB_BASE_URL`          | Default `http://localhost:5173`. CORS origin / base of links in emails                                                                                         |
 | `SMTP_HOST`, `SMTP_PORT`, `MAIL_FROM` | Default `localhost`, `1025`, `Obrador <no-reply@obrador.local>` (Mailpit in dev)                                                                               |
+| `SMTP_SECURE`, `SMTP_REQUIRE_TLS`     | Default `false`. `NODE_ENV=production` refuses to start unless one is `true` (email links are bearer tokens)                                                   |
+| `SMTP_USER`, `SMTP_PASS`              | Optional relay credentials, both or none. `SMTP_PASS` is a secret (redacted in logs)                                                                           |
 | `REQUEST_TIMEOUT_MS`                  | Default 30000                                                                                                                                                  |
 | `S3_*`, `N8N_*`                       | Storage and automation (later phases)                                                                                                                          |
 

@@ -1,6 +1,6 @@
 import { createTransport } from 'nodemailer';
 import { describe, expect, it, vi } from 'vitest';
-import { createSmtpMailer } from '../../src/mail/smtp-mailer.js';
+import { createSmtpMailer, smtpTransportOptions } from '../../src/mail/smtp-mailer.js';
 import { createFakeMailer } from '../../src/mail/fake-mailer.js';
 import { buildInviteLink, buildResetLink } from '../../src/accounts/links.js';
 import {
@@ -110,5 +110,35 @@ describe('createSmtpMailer (injected JSON transport)', () => {
     await expect(
       mailer.send({ to: 'x@example.test', subject: 's', text: 't', html: 'h' }),
     ).rejects.toThrow('smtp down');
+  });
+});
+
+describe('smtpTransportOptions', () => {
+  const base = { host: 'smtp.example.test', port: 587, from: 'a@b.test' };
+
+  it('uses plain SMTP without auth by default (Mailpit)', () => {
+    const options = smtpTransportOptions(base);
+    expect(options).toMatchObject({
+      host: 'smtp.example.test',
+      port: 587,
+      secure: false,
+      requireTLS: false,
+    });
+    expect(options).not.toHaveProperty('auth');
+  });
+
+  it('passes implicit TLS, STARTTLS enforcement and the credentials', () => {
+    expect(smtpTransportOptions({ ...base, secure: true }).secure).toBe(true);
+    const options = smtpTransportOptions({
+      ...base,
+      requireTLS: true,
+      user: 'relay-user',
+      pass: 'relay-pass-123',
+    });
+    expect(options).toMatchObject({
+      secure: false,
+      requireTLS: true,
+      auth: { user: 'relay-user', pass: 'relay-pass-123' },
+    });
   });
 });

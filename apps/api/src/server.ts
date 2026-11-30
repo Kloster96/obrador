@@ -27,7 +27,16 @@ function main(): void {
       nodeEnv: env.NODE_ENV,
     }),
     hasher: createPasswordHasher(hashProfileFor(env.NODE_ENV)),
-    mailer: createSmtpMailer({ host: env.SMTP_HOST, port: env.SMTP_PORT, from: env.MAIL_FROM }),
+    mailer: createSmtpMailer({
+      host: env.SMTP_HOST,
+      port: env.SMTP_PORT,
+      from: env.MAIL_FROM,
+      secure: env.SMTP_SECURE,
+      requireTLS: env.SMTP_REQUIRE_TLS,
+      ...(env.SMTP_USER !== undefined && env.SMTP_PASS !== undefined
+        ? { user: env.SMTP_USER, pass: env.SMTP_PASS }
+        : {}),
+    }),
     webBaseUrl: env.WEB_BASE_URL,
     logger,
   });

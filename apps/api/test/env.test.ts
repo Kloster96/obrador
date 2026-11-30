@@ -114,4 +114,53 @@ describe('loadEnv', () => {
       expect(message).not.toContain(shortSecret);
     }
   });
+
+  describe('SMTP transport security', () => {
+    it('defaults to no TLS and no auth (Mailpit in development)', () => {
+      const env = loadEnv(validEnv);
+      expect(env.SMTP_SECURE).toBe(false);
+      expect(env.SMTP_REQUIRE_TLS).toBe(false);
+      expect(env.SMTP_USER).toBeUndefined();
+      expect(env.SMTP_PASS).toBeUndefined();
+    });
+
+    it('parses the TLS flags and the credentials', () => {
+      const env = loadEnv({
+        ...validEnv,
+        SMTP_SECURE: 'true',
+        SMTP_REQUIRE_TLS: 'true',
+        SMTP_USER: 'relay-user',
+        SMTP_PASS: 'relay-pass-123',
+      });
+      expect(env).toMatchObject({
+        SMTP_SECURE: true,
+        SMTP_REQUIRE_TLS: true,
+        SMTP_USER: 'relay-user',
+        SMTP_PASS: 'relay-pass-123',
+      });
+      expect(() => loadEnv({ ...validEnv, SMTP_SECURE: 'yes' })).toThrow(EnvValidationError);
+    });
+
+    it('requires SMTP_USER and SMTP_PASS together, without echoing the password', () => {
+      expect(() => loadEnv({ ...validEnv, SMTP_USER: 'relay-user' })).toThrow(/SMTP_PASS/);
+      try {
+        loadEnv({ ...validEnv, SMTP_PASS: 'relay-pass-123' });
+        expect.unreachable('should have thrown');
+      } catch (err) {
+        const message = (err as Error).message;
+        expect(message).toContain('SMTP_USER');
+        expect(message).not.toContain('relay-pass-123');
+      }
+    });
+
+    it('refuses production without TLS (SMTP_SECURE or SMTP_REQUIRE_TLS) with a clear message', () => {
+      const production = { ...validEnv, NODE_ENV: 'production' };
+      expect(() => loadEnv(production)).toThrow(
+        /SMTP_SECURE: .*SMTP_SECURE=true or SMTP_REQUIRE_TLS=true/,
+      );
+      expect(loadEnv({ ...production, SMTP_SECURE: 'true' }).SMTP_SECURE).toBe(true);
+      expect(loadEnv({ ...production, SMTP_REQUIRE_TLS: 'true' }).SMTP_REQUIRE_TLS).toBe(true);
+      expect(() => loadEnv({ ...validEnv, NODE_ENV: 'development' })).not.toThrow();
+    });
+  });
 });
