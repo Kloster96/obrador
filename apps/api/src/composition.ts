@@ -13,6 +13,7 @@ import { createAuthService } from './auth/auth-service.js';
 import { createRequireAuth } from './auth/guards.js';
 import { createLoginThrottle } from './auth/login-throttle.js';
 import type { PasswordHasher } from './auth/password-hasher.js';
+import type { RefreshTokenCleanup } from './auth/refresh-token-cleanup.js';
 import { createAuthRouter } from './auth/routes.js';
 import type { PrismaClient } from './db/client.js';
 import { scopedPrisma } from './db/scoped-prisma.js';
@@ -30,6 +31,8 @@ export interface ApiModuleDeps {
   /** Origin used to build links in emails (WEB_BASE_URL). */
   webBaseUrl: string;
   logger: Logger;
+  /** Refresh-token purge (default: the real one). Tests inject a no-op. */
+  cleanup?: RefreshTokenCleanup;
 }
 
 export interface ApiModule {
@@ -46,6 +49,7 @@ export function createApiModule({
   mailer,
   webBaseUrl,
   logger,
+  cleanup,
 }: ApiModuleDeps): ApiModule {
   const scopeFor = (organizationId: string) => scopedPrisma(prisma, organizationId);
   const audit = createAuditService(prisma);
@@ -64,6 +68,7 @@ export function createApiModule({
     jwtAccessSecret: config.jwtAccessSecret,
     refreshGraceSeconds: config.refreshGraceSeconds,
     logger,
+    ...(cleanup ? { cleanup } : {}),
   });
   const accountService = createAccountService({
     prisma,

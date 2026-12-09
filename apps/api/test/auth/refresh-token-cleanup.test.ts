@@ -14,7 +14,13 @@ import { createLoginThrottle } from '../../src/auth/login-throttle.js';
 import type { PrismaClient } from '../../src/db/client.js';
 import { scopedPrisma } from '../../src/db/scoped-prisma.js';
 import { createTestUser, testHasher } from '../support/auth-helpers.js';
-import { JWT_SECRET, LOGIN_THROTTLE_SECRET } from '../support/api.js';
+import {
+  JWT_SECRET,
+  LOGIN_THROTTLE_SECRET,
+  buildTestApp,
+  refreshWith,
+  signIn,
+} from '../support/api.js';
 import { disconnectTestPrisma, getTestPrisma, resetDatabase } from '../support/test-db.js';
 
 const db = getTestPrisma();
@@ -248,5 +254,41 @@ describe('refresh token cleanup inside the refresh flow', () => {
     const refreshed = await service.refresh(session.refreshToken, client);
     expect(refreshed.refreshToken).toEqual(expect.any(String));
     finish(); // no pending work left behind
+  });
+});
+
+describe('refresh token cleanup in the shared test app', () => {
+  // A long-expired row the real purge would delete on the first refresh of the process.
+  async function sessionWithPurgeableRow() {
+    const user = await createTestUser(db, { label: 'ana' });
+    const stale = await db.refreshToken.create({
+      data: {
+        organizationId: user.organizationId,
+        userId: user.id,
+        familyId: randomUUID(),
+        tokenHash: `stale-${randomUUID()}`,
+        expiresAt: new Date(Date.now() - 2 * DAY), // real clock: the app uses it
+      },
+    });
+    return { user, stale };
+  }
+
+  it('does not run the real purge by default (it would race with other tests)', async () => {
+    const { user, stale } = await sessionWithPurgeableRow();
+    const app = buildTestApp();
+    const { refreshToken } = await signIn(app, user);
+    expect((await refreshWith(app, refreshToken)).status).toBe(200);
+    await new Promise((resolve) => setTimeout(resolve, 50)); // a started purge would be done
+    expect(await db.refreshToken.findUnique({ where: { id: stale.id } })).not.toBeNull();
+  });
+
+  it('runs the real purge when a test passes it in', async () => {
+    const { user, stale } = await sessionWithPurgeableRow();
+    const app = buildTestApp({ cleanup: createRefreshTokenCleanup({ prisma: db }) });
+    const { refreshToken } = await signIn(app, user);
+    expect((await refreshWith(app, refreshToken)).status).toBe(200);
+    await vi.waitFor(async () =>
+      expect(await db.refreshToken.findUnique({ where: { id: stale.id } })).toBeNull(),
+    );
   });
 });
