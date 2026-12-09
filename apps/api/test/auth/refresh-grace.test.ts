@@ -14,7 +14,12 @@ import {
   setCookies,
   signIn,
 } from '../support/api.js';
-import { disconnectTestPrisma, getTestPrisma, resetDatabase } from '../support/test-db.js';
+import {
+  disconnectTestPrisma,
+  explainReplicaRoleFailure,
+  getTestPrisma,
+  resetDatabase,
+} from '../support/test-db.js';
 
 const db = getTestPrisma();
 const HOURS = 60 * 60 * 1000;
@@ -248,16 +253,21 @@ describe('refresh grace period for the just-rotated token', () => {
     // Defense in depth behind the composite FK: if such a row existed anyway (constraint dropped
     // by hand, restored backup), the scoped lookup of the user fails and nothing is issued. The
     // row is forged with the FK triggers disabled for this one transaction only
-    // (session_replication_role = replica, needs a superuser test role, as in CI).
+    // (session_replication_role = replica: needs a superuser test role, as in CI, or the GRANT SET
+    // ON PARAMETER of PostgreSQL 15+; without it the test fails with an explanation, never skips).
     const { app, user, first, successor } = await rotatedSession();
     const other = await createTestUser(db, { label: 'bob' });
-    await db.$transaction(async (tx) => {
-      await tx.$executeRaw`SET LOCAL session_replication_role = replica`;
-      await tx.refreshToken.updateMany({
-        where: { userId: user.id },
-        data: { organizationId: other.organizationId },
+    await db
+      .$transaction(async (tx) => {
+        await tx.$executeRaw`SET LOCAL session_replication_role = replica`;
+        await tx.refreshToken.updateMany({
+          where: { userId: user.id },
+          data: { organizationId: other.organizationId },
+        });
+      })
+      .catch((error: unknown) => {
+        throw explainReplicaRoleFailure(error);
       });
-    });
     expect(await db.refreshToken.count({ where: { organizationId: other.organizationId } })).toBe(
       2,
     );

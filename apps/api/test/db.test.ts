@@ -5,6 +5,7 @@ import {
   acquireTestDatabaseLock,
   assertTestDatabaseUrl,
   deriveTestDatabaseUrl,
+  explainReplicaRoleFailure,
   disconnectTestPrisma,
   getTestPrisma,
   prepareTestDatabase,
@@ -105,5 +106,19 @@ describe('test database lock', () => {
     );
     const again = await acquireTestDatabaseLock(testUrl(), key); // free: the failure released it
     await again();
+  });
+
+  it('explains the superuser requirement when SET session_replication_role is denied', () => {
+    const denied = new Error('permission denied to set parameter "session_replication_role"');
+    const explained = explainReplicaRoleFailure(denied);
+    expect(explained).toBeInstanceOf(Error);
+    expect((explained as Error).message).toMatch(/superuser/);
+    expect((explained as Error).message).toMatch(/GRANT SET ON PARAMETER session_replication_role/);
+    expect((explained as Error).cause).toBe(denied);
+  });
+
+  it('leaves any other error untouched', () => {
+    const other = new Error('connection refused');
+    expect(explainReplicaRoleFailure(other)).toBe(other);
   });
 });

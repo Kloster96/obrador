@@ -33,7 +33,7 @@ npm workspaces monorepo, TypeScript `strict`, Node >=22. API: Express + Zod + pi
 Notes:
 
 - Scripts load `../../.env` with `--env-file-if-exists`; Prisma CLI does not read `.env` by itself.
-- Test database: `obrador_test`. The Vitest global setup creates it (needs `CREATEDB`) and runs the migrations; workers always get `DATABASE_URL` with the database name swapped to `obrador_test`, and the helpers refuse any other name. Tests never touch the dev database `obrador`. Files run sequentially (`fileParallelism: false`) and tables are truncated between tests.
+- Test database: `obrador_test`. The Vitest global setup creates it (needs `CREATEDB`) and runs the migrations; the test role must also be a superuser (or, on PostgreSQL 15+, have `GRANT SET ON PARAMETER session_replication_role`) because `refresh-grace.test.ts` forges a cross-organization row, and it fails with an explanation otherwise; workers always get `DATABASE_URL` with the database name swapped to `obrador_test`, and the helpers refuse any other name. Tests never touch the dev database `obrador`. Files run sequentially (`fileParallelism: false`) and tables are truncated between tests.
 - Email in tests goes through an in-memory fake mailer; tokens are read from it, never from logs.
 
 ## Environment variables
