@@ -5,6 +5,7 @@ import { buildAuthConfig, type AuthConfig } from '../../src/auth/auth-config.js'
 import { requirePermission } from '../../src/auth/guards.js';
 import { createApiModule } from '../../src/composition.js';
 import type { PasswordHasher } from '../../src/auth/password-hasher.js';
+import type { RefreshTokenCleanup } from '../../src/auth/refresh-token-cleanup.js';
 import { createLogger } from '../../src/config/logger.js';
 import { createFakeMailer, type FakeMailer } from '../../src/mail/fake-mailer.js';
 import { tokenFromText } from '../../src/mail/templates.js';
@@ -16,6 +17,7 @@ export const JWT_SECRET = 'test-access-secret-0123456789abcdef-xyz';
 export const LOGIN_THROTTLE_SECRET = process.env.LOGIN_THROTTLE_SECRET as string;
 export const CSRF = { 'X-Requested-With': 'obrador' } as const;
 const HIGH_LIMIT = { windowMs: 60_000, limit: 10_000 };
+const NO_PURGE: RefreshTokenCleanup = { runIfDue: async () => undefined };
 
 export interface TestAppOptions {
   /** Defaults to "test"; use "production" to check the Secure cookie flag. */
@@ -27,6 +29,11 @@ export interface TestAppOptions {
   refreshGraceSeconds?: number;
   /** Replaces the light test hasher (e.g. to count or gate password verifications). */
   hasher?: PasswordHasher;
+  /**
+   * Refresh-token purge. Defaults to a no-op: the real one starts unawaited after each refresh and
+   * would delete rows while later tests run. Purge tests pass createRefreshTokenCleanup(...).
+   */
+  cleanup?: RefreshTokenCleanup;
 }
 
 /**
@@ -44,6 +51,7 @@ export function buildTestEnv(options: TestAppOptions = {}): { app: Express; mail
     mailer,
     webBaseUrl: TEST_WEB_BASE_URL,
     logger: createLogger('silent'),
+    cleanup: options.cleanup ?? NO_PURGE,
     config: buildAuthConfig({
       jwtAccessSecret: JWT_SECRET,
       loginThrottleSecret: LOGIN_THROTTLE_SECRET,

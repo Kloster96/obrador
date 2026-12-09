@@ -15,6 +15,9 @@ import { disconnectTestPrisma, getTestPrisma, resetDatabase } from '../support/t
  */
 
 const db = getTestPrisma();
+
+beforeEach(resetDatabase);
+afterAll(disconnectTestPrisma);
 const client = { ip: '127.0.0.1', userAgent: 'vitest' };
 const NEW_PASSWORD = 'a brand new passphrase 42';
 
@@ -44,14 +47,13 @@ function serviceWith(audit: AuditService) {
     throttle: createLoginThrottle({ prisma: db, secret: LOGIN_THROTTLE_SECRET }),
     jwtAccessSecret: JWT_SECRET,
     logger,
+    // These tests are not about the purge: a no-op keeps it from touching the shared database.
+    cleanup: { runIfDue: async () => undefined },
   });
   return { service, logger };
 }
 
 describe('withSessionLock deferred jobs', () => {
-  beforeEach(resetDatabase);
-  afterAll(disconnectTestPrisma);
-
   it('a failing job does not change the result and the remaining jobs still run', async () => {
     const user = await createTestUser(db, { label: 'ana' });
     const onDeferredError = vi.fn();
@@ -95,9 +97,6 @@ describe('withSessionLock deferred jobs', () => {
 });
 
 describe('a failing audit after commit never changes the outcome', () => {
-  beforeEach(resetDatabase);
-  afterAll(disconnectTestPrisma);
-
   async function rotatedSession() {
     const user = await createTestUser(db, { label: 'ana', role: 'SUPERVISOR' });
     const { audit, state } = switchableAudit();

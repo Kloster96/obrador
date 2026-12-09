@@ -5,6 +5,7 @@ import { createAccountService } from '../../src/accounts/account-service.js';
 import { createLastAdminGuard } from '../../src/accounts/last-admin-guard.js';
 import { issueUserToken } from '../../src/accounts/user-tokens.js';
 import { createAuditService, type AuditService } from '../../src/audit/audit-service.js';
+import { reportBestEffortFailure } from '../../src/audit/best-effort.js';
 import { createLoginThrottle, throttleKey } from '../../src/auth/login-throttle.js';
 import { scopedPrisma } from '../../src/db/scoped-prisma.js';
 import { createFakeMailer } from '../../src/mail/fake-mailer.js';
@@ -359,5 +360,28 @@ describe('a failing audit store after commit never changes the result', () => {
         code: 'NOT_FOUND',
       });
     });
+  });
+});
+
+describe('reportBestEffortFailure', () => {
+  const failure = Object.assign(new Error('detail ' + SECRET_IN_ERROR), { code: 'P1001' });
+
+  it('defaults to the post-commit wording', () => {
+    const { logger } = spyLogger();
+    reportBestEffortFailure(logger, failure);
+    expect(logger.error).toHaveBeenCalledWith(
+      { errName: 'Error', errCode: 'P1001' },
+      'Best-effort job failed after the change was committed',
+    );
+  });
+
+  it('logs the caller message instead, still without the error message', () => {
+    const { logger } = spyLogger();
+    reportBestEffortFailure(logger, failure, 'Refresh token purge failed');
+    expect(logger.error).toHaveBeenCalledWith(
+      { errName: 'Error', errCode: 'P1001' },
+      'Refresh token purge failed',
+    );
+    expect(JSON.stringify(logger.error.mock.calls)).not.toContain(SECRET_IN_ERROR);
   });
 });

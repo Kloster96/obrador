@@ -222,16 +222,45 @@ describe('refresh grace period for the just-rotated token', () => {
     expect(me.body.user).toMatchObject({ id: user.id, organizationId: user.organizationId });
   });
 
-  it('never yields a session in another organization from a refresh token relabeled to it', async () => {
+  it('cannot relabel a refresh token to another organization: the database rejects it', async () => {
     // A row whose organizationId does not match its user's organization (forged or corrupted
-    // family): the scoped lookup of the user fails, so neither the grace path nor the normal
-    // rotation may issue anything, in either organization.
+    // family) can no longer exist: the composite FK (userId, organizationId) -> User refuses it,
+    // so the rows stay consistent and the session keeps working in its own organization.
+    const { app, user, successor } = await rotatedSession();
+    const other = await createTestUser(db, { label: 'bob' });
+    await expect(
+      db.refreshToken.updateMany({
+        where: { userId: user.id },
+        data: { organizationId: other.organizationId },
+      }),
+    ).rejects.toMatchObject({ code: 'P2003' });
+    expect(await db.refreshToken.count({ where: { organizationId: user.organizationId } })).toBe(2);
+    expect(await db.refreshToken.count({ where: { organizationId: other.organizationId } })).toBe(
+      0,
+    );
+
+    const res = await refreshWith(app, successor);
+    expect(res.status).toBe(200);
+    expect(jwt.decode(res.body.accessToken)).toMatchObject({ org: user.organizationId });
+  });
+
+  it('never yields a session in another organization from a refresh token relabeled to it', async () => {
+    // Defense in depth behind the composite FK: if such a row existed anyway (constraint dropped
+    // by hand, restored backup), the scoped lookup of the user fails and nothing is issued. The
+    // row is forged with the FK triggers disabled for this one transaction only
+    // (session_replication_role = replica, needs a superuser test role, as in CI).
     const { app, user, first, successor } = await rotatedSession();
     const other = await createTestUser(db, { label: 'bob' });
-    await db.refreshToken.updateMany({
-      where: { userId: user.id },
-      data: { organizationId: other.organizationId },
+    await db.$transaction(async (tx) => {
+      await tx.$executeRaw`SET LOCAL session_replication_role = replica`;
+      await tx.refreshToken.updateMany({
+        where: { userId: user.id },
+        data: { organizationId: other.organizationId },
+      });
     });
+    expect(await db.refreshToken.count({ where: { organizationId: other.organizationId } })).toBe(
+      2,
+    );
 
     for (const token of [first, successor]) {
       const res = await refreshWith(app, token);

@@ -72,3 +72,13 @@ Se actualiza al final de cada fase.
 3. **¿Cómo prevenís IDOR?** El código de negocio solo recibe un cliente de base que agrega `organizationId` a toda consulta, un test falla si otro archivo toca el cliente sin aislar, y un objeto de otra organización responde 404. Además hay chequeos de pertenencia (por ejemplo, las sesiones propias).
 4. **¿Qué es una race condition en la regla del último ADMIN y cómo la arreglaron?** Dos ADMIN que se desactivan a la vez: cada uno cuenta, ve que "queda otro" y ambos escriben, así que quedan cero. Se arregló con una transacción que bloquea con `SELECT ... FOR UPDATE` las filas de los ADMIN activos de esa organización, vuelve a contar y recién entonces escribe. Es la única consulta cruda del proyecto, con tres condiciones vigiladas por tests (ADR-005).
 5. **¿Por qué la misma respuesta para cuentas bloqueadas y emails que no existen?** Para que el bloqueo no sirva de oráculo: si respondiera distinto, un atacante podría listar qué emails están registrados. La clave del bloqueo es un HMAC del email, así que ni la base lo revela. El costo conocido es que alguien puede bloquear a propósito una cuenta cuyo email conozca; se mitiga con recuperación de contraseña habilitada y desbloqueo de un ADMIN.
+
+## Fase 2: Personal y documentación
+
+### Conceptos clave
+
+- **Claves foráneas compuestas para el aislamiento entre organizaciones**: `organizationId` en cada tabla y el cliente aislado de Prisma protegen las _consultas_, pero no impiden que una fila hija apunte a un padre de otra organización (un bug, un script, un `UPDATE` a mano). Con una clave foránea `(userId, organizationId) → User(id, organizationId)` la **base de datos** rechaza esa fila: la consistencia entre organizaciones deja de depender de que cada línea de código esté bien escrita. Requiere un `@@unique([id, organizationId])` en la tabla padre y un test que lea el esquema para que ninguna tabla nueva se olvide de la regla (ADR-005).
+
+### Preguntas de entrevista
+
+1. **Ya filtran por `organizationId` en cada consulta, ¿para qué agregar claves foráneas compuestas?** Porque filtrar protege lo que el código _lee_, no lo que queda _guardado_. Si un bug o un script escribe un `RefreshToken` de la organización A apuntando a un usuario de la B, ninguna consulta filtrada lo va a notar y el dato inconsistente queda ahí. La clave compuesta hace que esa fila no se pueda ni insertar: es una segunda capa que no depende del código de aplicación, y el costo es un índice único extra y un test que vigila el esquema.

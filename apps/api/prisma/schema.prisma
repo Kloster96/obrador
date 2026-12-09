@@ -1,5 +1,11 @@
 // Obrador data model (Phase 1: organizations, users, sessions, tokens, audit).
 // Every business table carries organizationId; isolation is enforced by scopedPrisma().
+// Convention (ADR-005): a table owned by an organization is referenced with COMPOSITE foreign keys,
+// `fields: [x, organizationId], references: [id, organizationId]`, which needs
+// `@@unique([id, organizationId])` on the referenced table. The database then guarantees that a
+// child row belongs to its parent's organization. test/schema-composite-relations.test.ts enforces it.
+// They use `onUpdate: Restrict`: moving a parent to another organization is refused while children
+// point at it (CASCADE would silently carry them along).
 
 generator client {
   provider               = "prisma-client"
@@ -63,6 +69,8 @@ model User {
   userTokens    UserToken[]    @relation("TokenOwner")
   createdTokens UserToken[]    @relation("TokenCreator")
 
+  /// Target of the composite foreign keys of org-owned child tables (ADR-005).
+  @@unique([id, organizationId])
   @@index([organizationId])
 }
 
@@ -97,7 +105,7 @@ model RefreshToken {
   graceUsedAt    DateTime?
 
   organization Organization @relation(fields: [organizationId], references: [id])
-  user         User         @relation(fields: [userId], references: [id])
+  user         User         @relation(fields: [userId, organizationId], references: [id, organizationId], onUpdate: Restrict)
 
   @@index([organizationId])
   @@index([userId])
@@ -120,8 +128,10 @@ model UserToken {
   createdAt      DateTime      @default(now())
 
   organization Organization @relation(fields: [organizationId], references: [id])
-  user         User         @relation("TokenOwner", fields: [userId], references: [id])
-  createdBy    User?        @relation("TokenCreator", fields: [createdById], references: [id])
+  user         User         @relation("TokenOwner", fields: [userId, organizationId], references: [id, organizationId], onUpdate: Restrict)
+  /// Optional: with a NULL createdById Postgres (MATCH SIMPLE) skips the check, on purpose. Restrict
+  /// because SET NULL would also try to null the required organizationId; users are never deleted.
+  createdBy    User?        @relation("TokenCreator", fields: [createdById, organizationId], references: [id, organizationId], onDelete: Restrict, onUpdate: Restrict)
 
   @@index([organizationId])
   @@index([userId, type])
