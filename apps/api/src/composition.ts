@@ -1,0 +1,97 @@
+import type { Express, RequestHandler } from 'express';
+import type { Logger } from 'pino';
+import { createLastAdminGuard } from './accounts/last-admin-guard.js';
+import { createAccountService } from './accounts/account-service.js';
+import { createAccountRouter } from './accounts/routes.js';
+import type { Mailer } from './mail/mailer.js';
+import { createSessionService } from './users/session-service.js';
+import { createUserAdminService } from './users/user-admin-service.js';
+import { createUsersRouter } from './users/routes.js';
+import { createAuditService, type AuditService } from './audit/audit-service.js';
+import type { AuthConfig } from './auth/auth-config.js';
+import { createAuthService } from './auth/auth-service.js';
+import { createRequireAuth } from './auth/guards.js';
+import { createLoginThrottle } from './auth/login-throttle.js';
+import type { PasswordHasher } from './auth/password-hasher.js';
+import { createAuthRouter } from './auth/routes.js';
+import type { PrismaClient } from './db/client.js';
+import { scopedPrisma } from './db/scoped-prisma.js';
+
+/**
+ * Composition root of the API modules: the one place that holds the UNSCOPED client and hands
+ * out per-organization clients (listed in test/unscoped-client-guard.test.ts).
+ * Later batches add their routers inside `mount`.
+ */
+export interface ApiModuleDeps {
+  prisma: PrismaClient;
+  config: AuthConfig;
+  hasher: PasswordHasher;
+  mailer: Mailer;
+  /** Origin used to build links in emails (WEB_BASE_URL). */
+  webBaseUrl: string;
+  logger: Logger;
+}
+
+export interface ApiModule {
+  /** Pass to createApp({ routes }). */
+  mount: (app: Express) => void;
+  requireAuth: RequestHandler;
+  audit: AuditService;
+}
+
+export function createApiModule({
+  prisma,
+  config,
+  hasher,
+  mailer,
+  webBaseUrl,
+  logger,
+}: ApiModuleDeps): ApiModule {
+  const scopeFor = (organizationId: string) => scopedPrisma(prisma, organizationId);
+  const audit = createAuditService(prisma);
+  const throttle = createLoginThrottle({
+    prisma,
+    secret: config.loginThrottleSecret,
+    requestTimeoutMs: config.requestTimeoutMs,
+  });
+  const requireAuth = createRequireAuth({ jwtAccessSecret: config.jwtAccessSecret, scopeFor });
+  const authService = createAuthService({
+    prisma,
+    scopeFor,
+    audit,
+    hasher,
+    throttle,
+    jwtAccessSecret: config.jwtAccessSecret,
+    refreshGraceSeconds: config.refreshGraceSeconds,
+    logger,
+  });
+  const accountService = createAccountService({
+    prisma,
+    scopeFor,
+    audit,
+    hasher,
+    throttle,
+    mailer,
+    webBaseUrl,
+    logger,
+  });
+  const userAdmin = createUserAdminService({
+    audit,
+    throttle,
+    lastAdminGuard: createLastAdminGuard(prisma),
+    mailer,
+    webBaseUrl,
+    logger,
+  });
+  const sessions = createSessionService({ audit, logger });
+
+  return {
+    requireAuth,
+    audit,
+    mount(app) {
+      app.use(createAuthRouter({ service: authService, requireAuth, config }));
+      app.use(createAccountRouter(accountService, config));
+      app.use(createUsersRouter({ users: userAdmin, sessions, requireAuth, config }));
+    },
+  };
+}

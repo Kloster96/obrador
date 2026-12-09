@@ -1,0 +1,149 @@
+// Obrador data model (Phase 1: organizations, users, sessions, tokens, audit).
+// Every business table carries organizationId; isolation is enforced by scopedPrisma().
+
+generator client {
+  provider               = "prisma-client"
+  output                 = "../src/generated/prisma"
+  runtime                = "nodejs"
+  moduleFormat           = "esm"
+  generatedFileExtension = "ts"
+  importFileExtension    = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  ADMIN
+  HSE
+  SUPERVISOR
+  VIEWER
+}
+
+enum UserTokenType {
+  INVITE
+  PASSWORD_RESET
+}
+
+model Organization {
+  id        String   @id @default(uuid()) @db.Uuid
+  legalName String
+  /// CUIT (Argentine tax id) in ONE canonical form, NN-NNNNNNNN-N (normalizeCuit in
+  /// @obrador/shared). Unique: the same company cannot be two organizations.
+  taxId     String   @unique
+  timezone  String   @default("America/Argentina/Buenos_Aires")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users         User[]
+  refreshTokens RefreshToken[]
+  userTokens    UserToken[]
+  auditLogs     AuditLog[]
+}
+
+/// Users are never deleted, only deactivated (isActive = false).
+model User {
+  id                  String    @id @default(uuid()) @db.Uuid
+  organizationId      String    @db.Uuid
+  /// Always stored lowercase.
+  email               String    @unique
+  /// Null until the invitation is accepted.
+  passwordHash        String?
+  firstName           String
+  lastName            String
+  role                Role
+  isActive            Boolean   @default(true)
+  lastLoginAt         DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  organization  Organization   @relation(fields: [organizationId], references: [id])
+  refreshTokens RefreshToken[]
+  userTokens    UserToken[]    @relation("TokenOwner")
+  createdTokens UserToken[]    @relation("TokenCreator")
+
+  @@index([organizationId])
+}
+
+/// Failed-login counter and lock, keyed by HMAC-SHA256(LOGIN_THROTTLE_SECRET, normalized email) so
+/// it exists for known and unknown emails alike and never stores the email itself.
+model LoginThrottle {
+  id             String    @id @default(uuid()) @db.Uuid
+  keyHash        String    @unique
+  failedAttempts Int       @default(0)
+  lockedUntil    DateTime?
+  updatedAt      DateTime  @updatedAt
+
+  @@index([updatedAt])
+}
+
+model RefreshToken {
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @db.Uuid
+  userId         String    @db.Uuid
+  /// All tokens rotated from the same login share a family; reuse revokes the whole family.
+  familyId       String    @db.Uuid
+  /// SHA-256 of the opaque token. The raw token is never stored.
+  tokenHash      String    @unique
+  expiresAt      DateTime
+  revokedAt      DateTime?
+  replacedById   String?   @db.Uuid
+  ip             String?
+  userAgent      String?
+  createdAt      DateTime  @default(now())
+  lastUsedAt     DateTime  @default(now())
+  /// Set when this rotated token was accepted once more inside the grace period (multi-tab refresh).
+  graceUsedAt    DateTime?
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  user         User         @relation(fields: [userId], references: [id])
+
+  @@index([organizationId])
+  @@index([userId])
+  // Serve the purge in auth/refresh-token-cleanup.ts (expired / long-revoked rows).
+  @@index([expiresAt])
+  @@index([revokedAt])
+  @@index([familyId])
+}
+
+model UserToken {
+  id             String        @id @default(uuid()) @db.Uuid
+  organizationId String        @db.Uuid
+  userId         String        @db.Uuid
+  type           UserTokenType
+  /// SHA-256 of the random token. The raw token only exists in the emailed/handed-over link.
+  tokenHash      String        @unique
+  expiresAt      DateTime
+  usedAt         DateTime?
+  createdById    String?       @db.Uuid
+  createdAt      DateTime      @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  user         User         @relation("TokenOwner", fields: [userId], references: [id])
+  createdBy    User?        @relation("TokenCreator", fields: [createdById], references: [id])
+
+  @@index([organizationId])
+  @@index([userId, type])
+}
+
+model AuditLog {
+  id             String   @id @default(uuid()) @db.Uuid
+  /// Nullable: failed logins for unknown emails have no organization.
+  organizationId String?  @db.Uuid
+  actorUserId    String?  @db.Uuid
+  action         String
+  entityType     String
+  entityId       String
+  /// Sanitized snapshots (allowlist only; never hashes, tokens or secrets).
+  before         Json?
+  after          Json?
+  ip             String?
+  createdAt      DateTime @default(now())
+
+  organization Organization? @relation(fields: [organizationId], references: [id])
+
+  @@index([organizationId, createdAt])
+  @@index([entityType, entityId])
+  @@index([actorUserId])
+}

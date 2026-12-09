@@ -1,6 +1,11 @@
 import { createApp } from './app.js';
 import { EnvValidationError, loadEnv } from './config/env.js';
 import { createLogger } from './config/logger.js';
+import { buildAuthConfig } from './auth/auth-config.js';
+import { createPasswordHasher, hashProfileFor } from './auth/password-hasher.js';
+import { createApiModule } from './composition.js';
+import { createPrismaClient } from './db/client.js';
+import { createSmtpMailer } from './mail/smtp-mailer.js';
 
 function main(): void {
   let env;
@@ -13,15 +18,48 @@ function main(): void {
   }
 
   const logger = createLogger(env.LOG_LEVEL);
-  const app = createApp({ logger });
+  const prisma = createPrismaClient(env.DATABASE_URL);
+  const api = createApiModule({
+    prisma,
+    config: buildAuthConfig({
+      jwtAccessSecret: env.JWT_ACCESS_SECRET,
+      loginThrottleSecret: env.LOGIN_THROTTLE_SECRET,
+      nodeEnv: env.NODE_ENV,
+      requestTimeoutMs: env.REQUEST_TIMEOUT_MS,
+    }),
+    hasher: createPasswordHasher(hashProfileFor(env.NODE_ENV)),
+    mailer: createSmtpMailer({
+      host: env.SMTP_HOST,
+      port: env.SMTP_PORT,
+      from: env.MAIL_FROM,
+      secure: env.SMTP_SECURE,
+      requireTLS: env.SMTP_REQUIRE_TLS,
+      ...(env.SMTP_USER !== undefined && env.SMTP_PASS !== undefined
+        ? { user: env.SMTP_USER, pass: env.SMTP_PASS }
+        : {}),
+    }),
+    webBaseUrl: env.WEB_BASE_URL,
+    logger,
+  });
+  const app = createApp({
+    logger,
+    routes: api.mount,
+    webOrigin: env.WEB_ORIGIN,
+    requestTimeoutMs: env.REQUEST_TIMEOUT_MS,
+    trustProxy: env.TRUST_PROXY,
+  });
 
   const server = app.listen(env.PORT, () => {
     logger.info({ port: env.PORT, nodeEnv: env.NODE_ENV }, 'API listening');
   });
 
+  // Node-level limits as a second line of defense against slow clients.
+  server.requestTimeout = env.REQUEST_TIMEOUT_MS;
+  server.headersTimeout = Math.min(env.REQUEST_TIMEOUT_MS, 15_000);
+
   const shutdown = (signal: string): void => {
     logger.info({ signal }, 'Shutting down');
-    server.close(() => process.exit(0));
+    server.close(() => void prisma.$disconnect().finally(() => process.exit(0)));
   };
   process.on('SIGTERM', () => shutdown('SIGTERM'));
   process.on('SIGINT', () => shutdown('SIGINT'));

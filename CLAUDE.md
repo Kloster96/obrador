@@ -4,7 +4,7 @@ Management system for industrial contractors: timesheets, employee documents, mo
 
 ## Stack
 
-npm workspaces monorepo, TypeScript `strict`, Node >=22. API: Express + Zod + pino (Prisma + PostgreSQL from Phase 1). Web: React + Vite + Tailwind (PWA, mobile-first). Files: S3-compatible storage (RustFS in dev, accessed only through the S3 API; env vars `S3_*`). Automation: n8n. Dev emails: Mailpit. Tests: Vitest, Supertest, Playwright (later). CI: GitHub Actions.
+npm workspaces monorepo, TypeScript `strict`, Node >=22. API: Express + Zod + pino + Prisma 7 (PostgreSQL, driver adapter `@prisma/adapter-pg`). Web: React + Vite + Tailwind (PWA, mobile-first). Files: S3-compatible storage (RustFS in dev, accessed only through the S3 API; env vars `S3_*`). Automation: n8n. Dev emails: Mailpit. Tests: Vitest, Supertest, Playwright (later). CI: GitHub Actions.
 
 ## Structure
 
@@ -15,14 +15,50 @@ npm workspaces monorepo, TypeScript `strict`, Node >=22. API: Express + Zod + pi
 
 ## Commands
 
-| Command                                                            | What it does                                       |
-| ------------------------------------------------------------------ | -------------------------------------------------- |
-| `npm install`                                                      | Install all workspaces                             |
-| `npm run lint` / `format`                                          | ESLint (flat config) / Prettier                    |
-| `npm run typecheck`                                                | Builds shared, then `tsc --noEmit` in each package |
-| `npm test`                                                         | Builds shared, then Vitest in each package         |
-| `npm run build`                                                    | Builds shared, api and web                         |
-| `docker compose --env-file .env -f infra/docker-compose.yml up -d` | Local infra                                        |
+| Command                                                                                                          | What it does                                                                                   |
+| ---------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `npm install`                                                                                                    | Install all workspaces                                                                         |
+| `npm run lint` / `format` / `format:check`                                                                       | ESLint (flat config) / Prettier write / Prettier check (part of CI)                            |
+| `npm run typecheck`                                                                                              | Builds shared, generates the Prisma client, then `tsc --noEmit` in each package                |
+| `npm test`                                                                                                       | Builds shared, generates the Prisma client, Vitest in each package (API tests need Postgres)   |
+| `npm run test:coverage -w @obrador/api`                                                                          | API tests with v8 coverage                                                                     |
+| `npm run build`                                                                                                  | Builds shared, api and web                                                                     |
+| `npm run db:generate -w @obrador/api`                                                                            | Generates the Prisma client into `src/generated/prisma` (gitignored; pre-hooks run it for you) |
+| `npm run db:migrate -w @obrador/api`                                                                             | Dev migration (`prisma migrate dev`): creates and applies a migration                          |
+| `npm run db:deploy -w @obrador/api`                                                                              | Applies committed migrations (`prisma migrate deploy`)                                         |
+| `npm run db:studio -w @obrador/api`                                                                              | Prisma Studio                                                                                  |
+| `npm run create-admin -w @obrador/api -- --org-name ... --cuit ... --email ... --first-name ... --last-name ...` | Creates org + first ADMIN, prints the invitation link once                                     |
+| `docker compose --env-file .env -f infra/docker-compose.yml up -d`                                               | Local infra                                                                                    |
+
+Notes:
+
+- Scripts load `../../.env` with `--env-file-if-exists`; Prisma CLI does not read `.env` by itself.
+- Test database: `obrador_test`. The Vitest global setup creates it (needs `CREATEDB`) and runs the migrations; workers always get `DATABASE_URL` with the database name swapped to `obrador_test`, and the helpers refuse any other name. Tests never touch the dev database `obrador`. Files run sequentially (`fileParallelism: false`) and tables are truncated between tests.
+- Email in tests goes through an in-memory fake mailer; tokens are read from it, never from logs.
+
+## Environment variables
+
+Validated with Zod at startup (`apps/api/src/config/env.ts`); the API does not start if one is missing. Never print values.
+
+| Variable                              | Notes                                                                                                                     |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`, `JWT_ACCESS_SECRET`   | Required (secrets: min 32 chars). No refresh signing secret: refresh tokens are opaque and stored as SHA-256              |
+| `LOGIN_THROTTLE_SECRET`               | **Required secret**, min 32 chars, no default. Key of the HMAC that identifies an email in the login lockout table        |
+| `TRUST_PROXY`                         | Default `false`. `false` or a positive integer (trusted proxy hops, `1` behind Caddy). `true` is rejected (spoofable XFF) |
+| `WEB_ORIGIN`, `WEB_BASE_URL`          | Default `http://localhost:5173`. CORS origin / base of links in emails                                                    |
+| `SMTP_HOST`, `SMTP_PORT`, `MAIL_FROM` | Default `localhost`, `1025`, `Obrador <no-reply@obrador.local>` (Mailpit in dev)                                          |
+| `SMTP_SECURE`, `SMTP_REQUIRE_TLS`     | Default `false`. `NODE_ENV=production` refuses to start unless one is `true` (email links are bearer tokens)              |
+| `SMTP_USER`, `SMTP_PASS`              | Optional relay credentials, both or none. `SMTP_PASS` is a secret (redacted in logs)                                      |
+| `REQUEST_TIMEOUT_MS`                  | Default 30000                                                                                                             |
+| `S3_*`, `N8N_*`                       | Storage and automation (later phases)                                                                                     |
+
+## Router convention
+
+- Routers declare FULL paths (`router.post('/api/auth/login', ...)`) and are mounted with `app.use(router)` (no prefix), inside `ApiModule.mount` in `apps/api/src/composition.ts`.
+- Every non-public route is `requireAuth` -> `requirePermission('<action>')` -> `validate(...)` -> handler. `test/route-guards.test.ts` walks the router stack and fails if a route lacks the guards; public routes are an explicit allowlist there.
+- Read validated input from `req.validated.{body,params,query}` (Express 5: `req.query` is read-only). Never pass `req.body` straight to Prisma.
+- Errors: throw `AppError(status, code, message)`. `code` is English UPPER_SNAKE (stable contract), `message` is Spanish. Shape: `{ error: { code, message, details?, requestId } }`.
+- New permissions go in `packages/shared/src/permissions.ts` and in the matrix of `docs/seguridad.md`.
 
 ## Style rules
 
@@ -36,7 +72,9 @@ npm workspaces monorepo, TypeScript `strict`, Node >=22. API: Express + Zod + pi
 - Secrets only via environment variables. `.env` is gitignored; keep `.env.example` complete with placeholders.
 - Validate env at startup with Zod (fail fast). Validate every endpoint input (body, params, query) with strict Zod schemas.
 - Never log passwords, tokens, authorization/cookie headers, full CUIL/DNI or file contents (pino redaction).
-- Every business table carries `organizationId`; isolation is enforced centrally in the backend.
+- Every business table carries `organizationId`; isolation is enforced centrally in the backend (ADR-005).
+- **Scoped-client rule:** business code only gets the scoped client (`req.db`, built by `requireAuth` from `scopedPrisma(prisma, organizationId)`). The unscoped client is only imported by the files in the allowlist of `apps/api/test/unscoped-client-guard.test.ts` (adding one is a security decision). Raw queries are forbidden except the single documented exception `accounts/last-admin-guard.ts` (`$queryRaw` + `Prisma.sql`, explicit `"organizationId"` condition, two-organization isolation test). `$queryRawUnsafe` / `$executeRawUnsafe` never appear in `apps/api/src` (a test scans for them). The scoped client also fails closed on relation traversal: `include`, a `select` of a relation (or `_count`), a `where` or `orderBy` through a relation all throw, so query each model with its own call (ADR-005).
+- Users are never deleted, only deactivated. The organization always keeps at least one active ADMIN.
 - Money is `Decimal`, never float. Do not use `dangerouslySetInnerHTML`. Escape user text in PDFs and emails.
 - Demo data is fictional. Never use real company names.
 

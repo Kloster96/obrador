@@ -1,0 +1,284 @@
+# API
+
+Referencia de los endpoints implementados hasta la Fase 1. Base: `http://localhost:4000` en desarrollo. Todo lo de negocio cuelga de `/api`; `GET /health` es público y está fuera de `/api`.
+
+> Los códigos de error (`code`) están en inglés y no cambian; los `message` están en español y pueden ajustarse. Programá contra el `code`.
+
+## Cómo se autentica
+
+| Elemento      | Detalle                                                                                                                                             |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Access token  | JWT de 15 min. Se manda en cada request protegido: `Authorization: Bearer <accessToken>`. El frontend lo guarda **en memoria**.                     |
+| Refresh token | Cookie `refresh_token` (`httpOnly`, `SameSite=Strict`, `Path=/api/auth`, `Secure` en producción). El navegador la manda solo; JavaScript no la lee. |
+| CSRF          | `POST /api/auth/refresh` y `POST /api/auth/logout` exigen el header `X-Requested-With: obrador`. Sin él: `403 CSRF_REJECTED`.                       |
+| CORS          | Solo el origen `WEB_ORIGIN`, con credenciales. Métodos `GET, POST, PATCH, DELETE`.                                                                  |
+| Content-Type  | `application/json`, body máximo 1 MB.                                                                                                               |
+
+Flujo típico: `login` → usar el access token → cuando vence (`401 UNAUTHENTICATED`) llamar a `refresh` → si responde `401 INVALID_TOKEN`, volver a iniciar sesión.
+
+## Formato de error (uniforme)
+
+```json
+{
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "Los datos enviados no son válidos.",
+    "details": [{ "location": "body", "path": "email", "message": "Invalid email" }],
+    "requestId": "9f3c1c2e-6d0a-4a56-a5e0-2b6f4f1d9c11"
+  }
+}
+```
+
+- `details` es opcional (hoy solo lo trae `VALIDATION_ERROR`) y **nunca repite los valores enviados**.
+- `requestId` también viaja en el header `X-Request-Id`; si lo mandás con formato `[A-Za-z0-9-]{8,64}` se respeta. Citalo al reportar un problema.
+- Los errores inesperados devuelven siempre `INTERNAL_ERROR` genérico: nunca hay stack ni mensajes internos.
+
+## Códigos de error comunes
+
+| HTTP | `code`                     | Cuándo                                                                                                                                                                  |
+| ---- | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 400  | `VALIDATION_ERROR`         | Body, params o query inválidos, o campos de más (los esquemas son estrictos). También contraseña que no cumple la política (`details.path = password` o `newPassword`). |
+| 400  | `INVALID_JSON`             | El body no es JSON válido.                                                                                                                                              |
+| 400  | `BAD_REQUEST`              | Otro error del cliente al leer el body (petición abortada, `Content-Length` inválido). Mensaje fijo, sin detalles internos.                                             |
+| 400  | `INVALID_CREDENTIALS`      | En `change-password`: la contraseña actual es incorrecta (400 y no 401, para que el cliente no crea que la sesión venció).                                              |
+| 400  | `INVALID_OR_EXPIRED_TOKEN` | Enlace de invitación o recuperación inexistente, vencido, ya usado o reemplazado. Un solo mensaje para todos los casos.                                                 |
+| 401  | `UNAUTHENTICATED`          | Falta el access token, es inválido, venció, o el usuario está desactivado.                                                                                              |
+| 401  | `INVALID_CREDENTIALS`      | En `login`: email o contraseña incorrectos. **Idéntico** para email inexistente, contraseña mal, usuario inactivo o sin activar.                                        |
+| 401  | `INVALID_TOKEN`            | Refresh token ausente, vencido, ya rotado, revocado o por inactividad. La cookie se limpia.                                                                             |
+| 403  | `FORBIDDEN`                | El rol no tiene el permiso (ver la matriz en [seguridad.md](seguridad.md#matriz-de-permisos)).                                                                          |
+| 403  | `CSRF_REJECTED`            | Falta `X-Requested-With: obrador` en refresh o logout.                                                                                                                  |
+| 404  | `NOT_FOUND`                | La ruta no existe, o el recurso no existe **o es de otra organización** (no se distingue).                                                                              |
+| 409  | `CONFLICT`                 | Email ya usado, regla "siempre un ADMIN activo", o estado que no admite la acción.                                                                                      |
+| 413  | `PAYLOAD_TOO_LARGE`        | Body de más de 1 MB.                                                                                                                                                    |
+| 415  | `UNSUPPORTED_MEDIA_TYPE`   | Charset distinto de UTF-8 (`charset=latin1`) o `Content-Encoding` no soportado. Se envía JSON en UTF-8.                                                                 |
+| 423  | `ACCOUNT_LOCKED`           | Login con la cuenta bloqueada: 5 fallos seguidos, 15 min. Misma respuesta para emails inexistentes.                                                                     |
+| 429  | `RATE_LIMITED`             | Se superó el límite del endpoint (ver [seguridad.md](seguridad.md#rate-limiting)).                                                                                      |
+| 500  | `INTERNAL_ERROR`           | Error inesperado (genérico).                                                                                                                                            |
+| 503  | `REQUEST_TIMEOUT`          | El request tardó más del tiempo máximo (`REQUEST_TIMEOUT_MS`).                                                                                                          |
+
+## Paginación
+
+Los listados aceptan `page` (desde 1, por defecto 1) y `limit` (por defecto 20, **máximo 100**: un valor mayor se recorta a 100). `page` tiene un **máximo de 10000** (evita OFFSET enormes y desbordes de entero en la base). Valores no numéricos, menores que 1 o `page` mayor que 10000 dan `400` (`VALIDATION_ERROR`). Respuesta:
+
+```json
+{
+  "data": [],
+  "meta": { "page": 1, "limit": 20, "total": 0, "totalPages": 0 }
+}
+```
+
+## Endpoints
+
+Leyenda de permiso: **pública** = sin sesión (protegida por token de un solo uso y rate limit); el resto exige `Authorization: Bearer` y el permiso indicado (ver [matriz](seguridad.md#matriz-de-permisos)).
+
+### Resumen
+
+| Método y ruta                         | Permiso                 | Éxito |
+| ------------------------------------- | ----------------------- | ----- |
+| `GET /health`                         | pública                 | 200   |
+| `POST /api/auth/login`                | pública                 | 200   |
+| `POST /api/auth/refresh`              | pública (cookie + CSRF) | 200   |
+| `POST /api/auth/logout`               | pública (cookie + CSRF) | 204   |
+| `POST /api/auth/forgot-password`      | pública                 | 200   |
+| `POST /api/auth/reset-password`       | pública (token)         | 204   |
+| `POST /api/auth/accept-invite`        | pública (token)         | 204   |
+| `POST /api/auth/change-password`      | `auth.change-password`  | 204   |
+| `GET /api/auth/me`                    | `auth.me`               | 200   |
+| `GET /api/sessions`                   | `sessions.read-own`     | 200   |
+| `DELETE /api/sessions/:id`            | `sessions.revoke-own`   | 204   |
+| `POST /api/users`                     | `users.create`          | 201   |
+| `GET /api/users`                      | `users.read`            | 200   |
+| `GET /api/users/:id`                  | `users.read`            | 200   |
+| `PATCH /api/users/:id`                | `users.update`          | 200   |
+| `POST /api/users/:id/deactivate`      | `users.deactivate`      | 200   |
+| `POST /api/users/:id/activate`        | `users.deactivate`      | 200   |
+| `POST /api/users/:id/recovery-link`   | `users.recovery-link`   | 200   |
+| `POST /api/users/:id/revoke-sessions` | `users.revoke-sessions` | 200   |
+| `POST /api/users/:id/unlock`          | `users.unlock`          | 204   |
+
+Todas las rutas autenticadas pueden dar además `401 UNAUTHENTICATED` y `403 FORBIDDEN`; no se repiten abajo.
+
+### Autenticación
+
+#### `GET /health`
+
+`200` → `{ "status": "ok", "uptimeSeconds": 12.3 }`. Sin datos sensibles.
+
+#### `POST /api/auth/login`
+
+| Campo      | Tipo   | Notas                     |
+| ---------- | ------ | ------------------------- |
+| `email`    | string | se normaliza a minúsculas |
+| `password` | string | 1 a 128 caracteres        |
+
+`200` y cookie `refresh_token`:
+
+```json
+{
+  "accessToken": "eyJ...",
+  "expiresIn": 900,
+  "user": {
+    "id": "…",
+    "organizationId": "…",
+    "email": "…",
+    "firstName": "…",
+    "lastName": "…",
+    "role": "ADMIN"
+  }
+}
+```
+
+Errores: `400 VALIDATION_ERROR`, `401 INVALID_CREDENTIALS`, `423 ACCOUNT_LOCKED`, `429 RATE_LIMITED`.
+
+#### `POST /api/auth/refresh`
+
+Sin body. Necesita la cookie `refresh_token` y `X-Requested-With: obrador`. Rota el refresh token (cookie nueva) y devuelve:
+
+```json
+{ "accessToken": "eyJ...", "expiresIn": 900 }
+```
+
+Si el token es uno recién rotado y está dentro de los 30 s de gracia, se acepta **una vez** y la respuesta trae solo el access token, **sin tocar la cookie**. Errores: `401 INVALID_TOKEN` (limpia la cookie), `403 CSRF_REJECTED`, `429 RATE_LIMITED`. Un token ya rotado fuera de la gracia revoca toda la sesión.
+
+#### `POST /api/auth/logout`
+
+Sin body; cookie + `X-Requested-With: obrador`. Revoca el refresh token actual y limpia la cookie. `204` siempre (aunque la cookie falte o ya no sirva). Errores: `403 CSRF_REJECTED`, `429 RATE_LIMITED`.
+
+#### `POST /api/auth/forgot-password`
+
+Body: `{ "email": "…" }`. Respuesta `200` **idéntica** exista o no la cuenta:
+
+```json
+{
+  "message": "Si el email corresponde a una cuenta activa, te enviamos un enlace para restablecer la contraseña."
+}
+```
+
+El enlace vence en 30 min y sirve una vez. Funciona aunque la cuenta esté bloqueada. Errores: `400 VALIDATION_ERROR`, `429 RATE_LIMITED`.
+
+#### `POST /api/auth/reset-password`
+
+Body: `{ "token": "…", "password": "…" }`. `204`. Cambia la contraseña, revoca **todas** las sesiones y desbloquea la cuenta. Errores: `400 INVALID_OR_EXPIRED_TOKEN`, `400 VALIDATION_ERROR` (política de contraseña; el token **no** se consume), `429 RATE_LIMITED`.
+
+#### `POST /api/auth/accept-invite`
+
+Body: `{ "token": "…", "password": "…" }`. `204`; **no inicia sesión**: la persona entra después con `login`. La invitación vence en 72 h y sirve una vez. Errores: `400 INVALID_OR_EXPIRED_TOKEN`, `400 VALIDATION_ERROR`, `429 RATE_LIMITED`.
+
+#### `POST /api/auth/change-password`
+
+Body: `{ "currentPassword": "…", "newPassword": "…" }`. `204`; revoca **todas** las sesiones (incluida la actual) y limpia la cookie: hay que volver a iniciar sesión. Errores: `400 INVALID_CREDENTIALS` (la actual está mal), `400 VALIDATION_ERROR` (política), `429 RATE_LIMITED`.
+
+#### `GET /api/auth/me`
+
+`200` → `{ "user": { id, organizationId, email, firstName, lastName, role } }`.
+
+### Sesiones propias
+
+Una sesión es una "familia" de refresh tokens: su `id` es el `familyId`.
+
+#### `GET /api/sessions`
+
+`200`:
+
+```json
+{
+  "data": [
+    {
+      "id": "…",
+      "device": "Chrome en Windows",
+      "ip": "203.0.113.7",
+      "createdAt": "2026-11-29T12:00:00.000Z",
+      "lastUsedAt": "2026-11-29T12:30:00.000Z",
+      "current": true
+    }
+  ]
+}
+```
+
+Solo las sesiones activas **del propio usuario**: las que todavía pueden refrescar. No aparecen las revocadas, las vencidas ni, para ADMIN y HSE, las que llevan más de 8 h sin uso (esas ya no pueden refrescar).
+
+#### `DELETE /api/sessions/:id`
+
+`204`. Cierra una sesión propia (también puede ser la actual: el access token sigue valendo hasta 15 min). `404 NOT_FOUND` si la sesión ya no existe: está revocada, vencida, es de ADMIN/HSE con más de 8 h sin uso (las mismas que `GET /api/sessions` no lista) o es de otro usuario. En esos casos no se escribe fila de auditoría.
+
+### Administración de usuarios (solo ADMIN)
+
+Todo está acotado a la organización del ADMIN: un usuario de otra organización es `404`.
+
+El objeto usuario (`UserDto`):
+
+```json
+{
+  "id": "…",
+  "email": "…",
+  "firstName": "…",
+  "lastName": "…",
+  "role": "HSE",
+  "isActive": true,
+  "invitationPending": false,
+  "lastLoginAt": "2026-11-29T12:00:00.000Z",
+  "createdAt": "2026-11-29T11:00:00.000Z"
+}
+```
+
+#### `POST /api/users`
+
+| Campo       | Tipo   | Notas                                   |
+| ----------- | ------ | --------------------------------------- |
+| `email`     | string | único en todo el sistema                |
+| `firstName` | string | 1 a 100                                 |
+| `lastName`  | string | 1 a 100                                 |
+| `role`      | enum   | `ADMIN`, `HSE`, `SUPERVISOR` o `VIEWER` |
+
+Cualquier otro campo (`organizationId`, `isActive`, `passwordHash`…) da `400`. `201`:
+
+```json
+{ "user": { "…": "UserDto" }, "invitationEmailSent": true }
+```
+
+Crea al usuario sin contraseña y le envía un enlace de invitación (72 h). Si el mail falla, igual es `201` con `invitationEmailSent: false`: usá `recovery-link`. Errores: `400 VALIDATION_ERROR`, `409 CONFLICT` si el email ya está registrado, `429 RATE_LIMITED` (30 altas por hora por ADMIN). El mensaje del `409` es el mismo exista el email en esta u otra organización, pero **el `409` en sí revela que el email está registrado en alguna**: los emails son únicos en todo el sistema (trade-off documentado en [seguridad.md](seguridad.md#k-el-alta-de-usuarios-revela-si-un-email-ya-está-registrado)). Cada `409` se audita como `AUTH_USER_CREATE_CONFLICT` con el actor, sin guardar el email.
+
+#### `GET /api/users`
+
+Query: `page`, `limit` (ver [paginación](#paginación)), `role` (enum), `isActive` (`true` o `false`). `200` → `{ "data": [UserDto], "meta": { … } }`, ordenado por fecha de creación descendente.
+
+#### `GET /api/users/:id`
+
+`200` → `{ "user": UserDto }`. `:id` tiene que ser un UUID (si no, `400`). `404 NOT_FOUND`.
+
+#### `PATCH /api/users/:id`
+
+Body con al menos uno de: `firstName`, `lastName`, `role`. `200` → `{ "user": UserDto }`. Errores: `400 VALIDATION_ERROR`, `404`, `409 CONFLICT` si el cambio deja a la organización sin ADMIN activo (regla a prueba de carreras, [ADR-005](adr/ADR-005-multi-tenant-logico-por-organizacion.md)). El cambio de rol rige desde el siguiente request del usuario afectado.
+
+#### `POST /api/users/:id/deactivate`
+
+Sin body. Desactiva y **revoca todas sus sesiones**. `200` → `{ "user": UserDto }`. Si ya estaba inactivo, devuelve el usuario sin cambios. Errores: `404`, `409 CONFLICT` (último ADMIN activo).
+
+#### `POST /api/users/:id/activate`
+
+Sin body. Reactiva y limpia su bloqueo de login. `200` → `{ "user": UserDto }`. Error: `404`.
+
+#### `POST /api/users/:id/recovery-link`
+
+Sin body. Genera un enlace de restablecimiento (30 min, un solo uso; reemplaza al anterior). Se devuelve **una sola vez** (solo se guarda el hash):
+
+```json
+{
+  "link": "http://localhost:5173/restablecer-contrasena?token=…",
+  "expiresAt": "2026-11-29T12:30:00.000Z"
+}
+```
+
+Sirve también para activar a alguien con invitación pendiente. Errores: `404`, `409 CONFLICT` (usuario desactivado).
+
+#### `POST /api/users/:id/revoke-sessions`
+
+Sin body. `200` → `{ "revoked": 2 }`: cantidad de sesiones que **estaban vivas** y se cerraron. No cuenta tokens vencidos, ya revocados ni (ADMIN/HSE) inactivos más de 8 h, aunque también los marca como revocados. El mismo número queda en la auditoría como `sessionsRevoked` (también en la baja de un usuario). Error: `404`.
+
+#### `POST /api/users/:id/unlock`
+
+Sin body. `204`. Limpia el bloqueo de login del email del usuario. Error: `404`.
+
+## Auditoría de estos endpoints
+
+Cada acción relevante deja una fila en `AuditLog` con actor, IP y user agent: login (éxito, fallo, bloqueo, desbloqueo), refresh (reuso detectado, uso de gracia), logout, cambio y recuperación de contraseña, alta (y alta rechazada por email ya registrado), edición, cambio de rol, baja y alta de usuarios, invitación aceptada y sesiones revocadas. Los campos guardados pasan por una allowlist: nunca hashes ni tokens.
