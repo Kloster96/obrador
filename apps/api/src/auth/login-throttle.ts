@@ -21,10 +21,14 @@ const CLEANUP_EVERY_MS = 60 * 60 * 1000;
 export const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
 /**
  * A reserved slot whose row has not been touched for this many multiples of REQUEST_TIMEOUT_MS is
- * considered abandoned. An in-flight attempt lives at most one request timeout (plus the work
- * that runs after it answers), so the threshold must be strictly greater than that; 2x leaves a
- * full timeout of margin. Too small a value would reopen 5 guesses per window while the 5th
- * attempt is still running, instead of 5 per 15-minute lock.
+ * considered abandoned. This is a HEURISTIC, not a guarantee: it assumes an in-flight attempt does
+ * not outlive the threshold, but the request timeout only sends a 503 and does not cancel the
+ * handler. With a saturated argon2 threadpool or database an attempt can still be running after
+ * the threshold; the counter then resets and up to 5 more attempts open before that attempt
+ * registers its failure and the lock. 2x leaves a full timeout of margin for the normal case;
+ * a smaller value would make that residual window easier to hit. Accepted on purpose: a real
+ * deadline (AbortSignal, or discarding older attempts before verifying) is not worth its
+ * complexity today (see docs/seguridad.md).
  */
 export const STUCK_TIMEOUT_MULTIPLIER = 2;
 
@@ -67,7 +71,7 @@ export interface LoginThrottle {
 export function createLoginThrottle(deps: {
   prisma: PrismaClient;
   secret: string;
-  /** REQUEST_TIMEOUT_MS: no attempt stays in flight longer than this. */
+  /** REQUEST_TIMEOUT_MS: the stuck-slot threshold is derived from it (a heuristic, see above). */
   requestTimeoutMs?: number;
   now?: () => Date;
 }): LoginThrottle {
@@ -97,8 +101,8 @@ export function createLoginThrottle(deps: {
       // INSERT ... ON CONFLICT DO NOTHING: concurrent first attempts cannot collide.
       await prisma.loginThrottle.createMany({ data: [{ keyHash }], skipDuplicates: true });
       // An expired lock starts a fresh set of attempts. So do slots left taken by attempts that
-      // never finished (e.g. a crash mid-request): no request lives longer than the request timeout,
-      // and the threshold is twice that.
+      // never finished (e.g. a crash mid-request): a request is assumed not to outlive twice the
+      // request timeout (heuristic, see STUCK_TIMEOUT_MULTIPLIER).
       await prisma.loginThrottle.updateMany({
         where: {
           keyHash,
