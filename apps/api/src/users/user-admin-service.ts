@@ -12,6 +12,7 @@ import { buildInviteLink, buildResetLink } from '../accounts/links.js';
 import type { LastAdminGuard } from '../accounts/last-admin-guard.js';
 import { INVITE_TTL_MS, issueUserToken, revokeAllSessions } from '../accounts/user-tokens.js';
 import type { AuditService } from '../audit/audit-service.js';
+import { bestEffortAudit } from '../audit/best-effort.js';
 import type { ClientInfo } from '../auth/auth-service.js';
 import type { LoginThrottle } from '../auth/login-throttle.js';
 import type { ScopedPrisma } from '../db/scoped-prisma.js';
@@ -63,7 +64,10 @@ const isUniqueViolation = (err: unknown): boolean =>
   typeof err === 'object' && err !== null && (err as { code?: unknown }).code === 'P2002';
 
 export function createUserAdminService(deps: UserAdminDeps): UserAdminService {
-  const { audit, throttle, lastAdminGuard, mailer, webBaseUrl, logger } = deps;
+  const { throttle, lastAdminGuard, mailer, webBaseUrl, logger } = deps;
+  // Every audit write here follows an already persisted change (or precedes an intended error
+  // answer): best-effort (audit/best-effort.ts), it never changes the result.
+  const audit = bestEffortAudit(deps.audit, logger);
   const now = deps.now ?? (() => new Date());
 
   async function load({ db }: AdminContext, id: string) {

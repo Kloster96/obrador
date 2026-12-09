@@ -1,5 +1,6 @@
 import type { Logger } from 'pino';
 import type { AuditService } from '../audit/audit-service.js';
+import { bestEffortAudit } from '../audit/best-effort.js';
 import type { ClientInfo } from '../auth/auth-service.js';
 import type { LoginThrottle } from '../auth/login-throttle.js';
 import type { PasswordHasher } from '../auth/password-hasher.js';
@@ -54,7 +55,9 @@ const invalidToken = () =>
   );
 
 export function createAccountService(deps: AccountServiceDeps): AccountService {
-  const { prisma, scopeFor, audit, hasher, throttle, mailer, webBaseUrl, logger } = deps;
+  const { prisma, scopeFor, hasher, throttle, mailer, webBaseUrl, logger } = deps;
+  // Every audit write here follows an already persisted change: best-effort (audit/best-effort.ts).
+  const audit = bestEffortAudit(deps.audit, logger);
   const now = deps.now ?? (() => new Date());
 
   /** Finds a usable (existing, unused, unexpired) token of the type whose user can still log in. */

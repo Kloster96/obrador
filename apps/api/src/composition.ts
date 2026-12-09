@@ -83,7 +83,7 @@ export function createApiModule({
     webBaseUrl,
     logger,
   });
-  const sessions = createSessionService({ audit });
+  const sessions = createSessionService({ audit, logger });
 
   return {
     requireAuth,

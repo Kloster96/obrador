@@ -1,5 +1,6 @@
 import type { AuthUser, SessionDto } from '@obrador/shared';
 import type { AuditService } from '../audit/audit-service.js';
+import { bestEffortAudit, type BestEffortLogger } from '../audit/best-effort.js';
 import type { ClientInfo } from '../auth/auth-service.js';
 import type { ScopedPrisma } from '../db/scoped-prisma.js';
 import { withSessionLock } from '../auth/session-lock.js';
@@ -28,9 +29,12 @@ export interface SessionService {
 
 export function createSessionService(deps: {
   audit: AuditService;
+  logger?: BestEffortLogger;
   now?: () => Date;
 }): SessionService {
   const now = deps.now ?? (() => new Date());
+  // The audit row is written after the revocation committed: best-effort (audit/best-effort.ts).
+  const audit = bestEffortAudit(deps.audit, deps.logger);
 
   return {
     async list({ db, user, currentSessionId }) {
@@ -71,7 +75,7 @@ export function createSessionService(deps: {
         now(),
       );
       if (result.count === 0) throw notFound('No encontramos esa sesión.');
-      await deps.audit.record({
+      await audit.record({
         organizationId: user.organizationId,
         actorUserId: user.id,
         action: 'AUTH_SESSIONS_REVOKED',

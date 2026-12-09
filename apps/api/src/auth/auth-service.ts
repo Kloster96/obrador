@@ -6,6 +6,7 @@ import type { PrismaClient } from '../db/client.js';
 import type { ScopedPrisma } from '../db/scoped-prisma.js';
 import { AppError } from '../http/errors.js';
 import { ACCESS_TOKEN_TTL_SECONDS, signAccessToken } from './jwt.js';
+import { bestEffortAudit, reportBestEffortFailure } from '../audit/best-effort.js';
 import type { LoginThrottle } from './login-throttle.js';
 import type { PasswordHasher } from './password-hasher.js';
 import { validatePassword } from './password-policy.js';
@@ -86,35 +87,19 @@ type RefreshRow = NonNullable<Awaited<ReturnType<PrismaClient['refreshToken']['f
 const truncate = (value: string | null): string | null => (value ? value.slice(0, 255) : null);
 
 export function createAuthService(deps: AuthServiceDeps): AuthService {
-  const { prisma, scopeFor, audit, hasher, throttle, jwtAccessSecret } = deps;
+  const { prisma, scopeFor, hasher, throttle, jwtAccessSecret } = deps;
   const now = deps.now ?? (() => new Date());
   const graceMs = (deps.refreshGraceSeconds ?? REFRESH_GRACE_SECONDS) * 1000;
   const cleanup = deps.cleanup ?? createRefreshTokenCleanup({ prisma, now });
 
   /**
-   * Audit writes deferred after a session-lock commit are best-effort: a failure is logged (error
-   * name and code only, never the event or token data) and swallowed, so it cannot change the
-   * answer of a committed change. Consequence: that audit row is missing.
+   * Every audit write of this service happens after the audited change is persisted (deferred
+   * past the session-lock commit, or after the failure was registered), so all of them are
+   * best-effort (audit/best-effort.ts): a failure is logged (name and code only) and swallowed, so
+   * it cannot change the answer of a committed change. Consequence: that audit row can be missing.
    */
-  const onDeferredError = (error: unknown): void => {
-    const { name, code } = (error ?? {}) as { name?: unknown; code?: unknown };
-    deps.logger?.error(
-      {
-        errName: typeof name === 'string' ? name : undefined,
-        errCode: typeof code === 'string' ? code : undefined,
-      },
-      'Deferred job failed after the session transaction committed',
-    );
-  };
-
-  /** Runs an audit write after the change is persisted; a failure is logged and swallowed. */
-  async function auditBestEffort(work: () => Promise<unknown>): Promise<void> {
-    try {
-      await work();
-    } catch (error) {
-      onDeferredError(error);
-    }
-  }
+  const audit = bestEffortAudit(deps.audit, deps.logger);
+  const onDeferredError = (error: unknown): void => reportBestEffortFailure(deps.logger, error);
 
   const toAuthUser = (user: {
     id: string;
@@ -178,16 +163,14 @@ export function createAuthService(deps: AuthServiceDeps): AuthService {
     reason: string,
     client: ClientInfo,
   ) {
-    await auditBestEffort(() =>
-      audit.record({
-        organizationId,
-        action: 'AUTH_LOGIN_FAILURE',
-        entityType: 'User',
-        entityId,
-        after: { email, reason },
-        ...client,
-      }),
-    );
+    await audit.record({
+      organizationId,
+      action: 'AUTH_LOGIN_FAILURE',
+      entityType: 'User',
+      entityId,
+      after: { email, reason },
+      ...client,
+    });
   }
 
   /**
@@ -203,16 +186,14 @@ export function createAuthService(deps: AuthServiceDeps): AuthService {
   ) {
     const result = await throttle.registerFailure(email, attempt);
     if (!result.locked) return;
-    await auditBestEffort(() =>
-      audit.record({
-        organizationId: org.organizationId,
-        action: 'AUTH_ACCOUNT_LOCKED',
-        entityType: 'User',
-        entityId: org.entityId,
-        after: { email, lockedUntil: result.lockedUntil },
-        ...client,
-      }),
-    );
+    await audit.record({
+      organizationId: org.organizationId,
+      action: 'AUTH_ACCOUNT_LOCKED',
+      entityType: 'User',
+      entityId: org.entityId,
+      after: { email, lockedUntil: result.lockedUntil },
+      ...client,
+    });
   }
 
   return {

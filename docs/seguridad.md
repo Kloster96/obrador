@@ -13,8 +13,9 @@ Este documento describe qué protege el sistema hoy (Fases 0 y 1), cómo se veri
 5. [Contraseñas](#contraseñas)
 6. [Sesiones](#sesiones)
 7. [Trade-offs y límites conocidos](#trade-offs-y-límites-conocidos)
-8. [Fuera de alcance](#fuera-de-alcance)
-9. [Política de retención (supuesto a validar)](#política-de-retención-supuesto-a-validar)
+8. [Auditoría best-effort](#auditoría-best-effort-qué-escrituras-pueden-faltar)
+9. [Fuera de alcance](#fuera-de-alcance)
+10. [Política de retención (supuesto a validar)](#política-de-retención-supuesto-a-validar)
 
 ## Modelo de amenazas (STRIDE)
 
@@ -212,8 +213,21 @@ Cada ítem dice qué se decidió, por qué y cómo se mitiga.
 - **Cómo se arregló:** la rotación y **todas** las revocaciones corren dentro de una transacción del cliente aislado que **primero escribe la fila del usuario** (`auth/session-lock.ts`). Esa escritura toma el bloqueo de fila de Postgres, así que la segunda operación espera a que la primera confirme: una revocación que llega después ve al sucesor y lo revoca; una rotación que llega después relee su token y lo encuentra revocado. Una transacción sola no alcanzaba: con READ COMMITTED la revocación no ve un sucesor sin confirmar. Sin consultas crudas: el cliente aislado sigue filtrando por organización dentro de la transacción.
 - **El login también:** el login verifica la contraseña con argon2 **fuera** del bloqueo (es lento) y después, **bajo** el bloqueo, relee al usuario y emite la familia nueva solo si sigue activo y su hash de contraseña es el mismo que se verificó. Si en ese hueco se confirmó un recupero o cambio de contraseña o una baja, responde el mismo `401 INVALID_CREDENTIALS` que cualquier login fallido (auditado como fallo) y no queda ningún token vivo. Una revocación de sesiones del ADMIN sola (misma contraseña, usuario activo) no frena ese login: revoca las sesiones que existían y el login crea una sesión nueva, igual que si hubiera entrado un segundo después. Test: `test/auth/login-serialization.test.ts`.
 - **Qué cuesta:** cada rotación hace **una** escritura sobre la fila del usuario (el bloqueo, que toca `User.updatedAt`) además de las escrituras de `RefreshToken` (marcar el token viejo e insertar el sucesor), y los refresh de un mismo usuario se atienden de a uno. argon2 se calcula **antes** de tomar el bloqueo y la auditoría se escribe **después** de confirmar, para no retener la fila.
-- **Auditoría después del commit (best-effort):** si esa escritura de auditoría falla (login exitoso, reuso detectado, gracia usada, logout, cambio de contraseña), el error se registra en el log (solo nombre y código del error, sin datos del evento ni tokens), se descarta y se siguen corriendo los trabajos pendientes. La respuesta no cambia: una gracia confirmada sigue respondiendo `200` con el access token y la detección de reuso sigue respondiendo `401`. La consecuencia honesta es que **puede faltar esa fila de auditoría**. Test: `test/auth/deferred-jobs.test.ts`.
+- **Auditoría después del commit (best-effort):** si esa escritura de auditoría falla (login exitoso, reuso detectado, gracia usada, logout, cambio de contraseña, y los fallos de login y bloqueos de cuenta, que se auditan **después** de registrar el intento), el error se registra en el log (solo nombre y código del error, sin datos del evento ni tokens), se descarta y se siguen corriendo los trabajos pendientes. La respuesta no cambia: una gracia confirmada sigue respondiendo `200` con el access token y la detección de reuso sigue respondiendo `401`. La consecuencia honesta es que **puede faltar esa fila de auditoría**. Test: `test/auth/deferred-jobs.test.ts`. El alcance completo de lo que es best-effort está en [la sección de auditoría](#auditoría-best-effort-qué-escrituras-pueden-faltar).
 - **Tests:** `test/auth/session-serialization.test.ts` frena una rotación entre la marca y el inserto, dispara cada revocación en ese hueco y comprueba que no queda ningún token vivo. Sin el bloqueo fallan logout, cambio de contraseña, revocación de la sesión propia y detección de reuso; las revocaciones de todas las sesiones (recupero, baja, revocación del ADMIN) pasan igual por otro motivo (esperan el bloqueo de fila del token marcado y su segunda sentencia ve al sucesor), pero fallaban antes del arreglo.
+
+## Auditoría best-effort: qué escrituras pueden faltar
+
+Toda escritura de auditoría que ocurre **después** de que el cambio auditado ya quedó confirmado es de **mejor esfuerzo** (`audit/best-effort.ts`, el mismo mecanismo que usan los trabajos diferidos del bloqueo de sesión): si la escritura falla, el error se registra en el log con **solo su nombre y su código** (nunca el evento, el mensaje ni tokens) y se descarta. **Ninguna de estas escrituras puede cambiar el resultado de una operación**: ni convertir un éxito en `500` (el cliente podría reintentar una operación no idempotente) ni reemplazar un error intencional (por ejemplo, el `409` uniforme de un alta duplicada). Consecuencia honesta: **si el almacén de auditoría falla, puede faltar esa fila**.
+
+Son best-effort hoy:
+
+- **Autenticación** (`auth-service`): éxito y fallo de login, bloqueo de cuenta (se registra el intento primero y se audita después), reuso detectado, gracia usada, logout, cambio de contraseña.
+- **Cuentas** (`account-service`): aceptar invitación, pedir y completar el recupero de contraseña.
+- **Administración de usuarios** (`user-admin-service`): alta (y el intento duplicado), cambio de rol y de nombres, desactivar, activar, enlace de recupero, revocar sesiones, desbloquear.
+- **Sesión propia** (`session-service`): revocar una sesión.
+
+No hay hoy ninguna escritura de auditoría **dentro** de la misma transacción que su cambio, así que no existe un caso en que auditoría y cambio se confirmen juntos. Si en el futuro se agrega uno (por ejemplo, una acción en la que la auditoría sea parte del contrato), debe escribirse dentro de la transacción y **no** usar este mecanismo. Test: `test/audit/best-effort-audit.test.ts`.
 
 ## Fuera de alcance
 
