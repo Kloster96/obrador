@@ -1,4 +1,5 @@
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import pg from 'pg';
 import { randomInt } from 'node:crypto';
 import {
   acquireTestDatabaseLock,
@@ -6,6 +7,7 @@ import {
   deriveTestDatabaseUrl,
   disconnectTestPrisma,
   getTestPrisma,
+  prepareTestDatabase,
   resetDatabase,
 } from './support/test-db.js';
 
@@ -71,6 +73,37 @@ describe('test database lock', () => {
     await expect(acquireTestDatabaseLock(testUrl(), key)).rejects.toThrow(/another test run/i);
     await release();
     const again = await acquireTestDatabaseLock(testUrl(), key);
+    await again();
+  });
+
+  it('logs, instead of crashing the run, when the lock connection dies', async () => {
+    const key = 1_000_000 + randomInt(1_000_000);
+    const log = vi.fn();
+    const release = await acquireTestDatabaseLock(testUrl(), key, log);
+    const admin = new pg.Client({ connectionString: testUrl() });
+    await admin.connect();
+    try {
+      await admin.query(
+        `SELECT pg_terminate_backend(pid) FROM pg_locks
+         WHERE locktype = 'advisory' AND objid = $1 AND granted`,
+        [key],
+      );
+    } finally {
+      await admin.end();
+    }
+    await vi.waitFor(() => expect(log).toHaveBeenCalledWith(expect.stringMatching(/lock/i)));
+    await release();
+  });
+
+  it('releases the lock when the migrations fail after taking it', async () => {
+    const key = 1_000_000 + randomInt(1_000_000);
+    const failingMigrate = () => {
+      throw new Error('migration exploded');
+    };
+    await expect(prepareTestDatabase(testUrl(), { key, migrate: failingMigrate })).rejects.toThrow(
+      'migration exploded',
+    );
+    const again = await acquireTestDatabaseLock(testUrl(), key); // free: the failure released it
     await again();
   });
 });

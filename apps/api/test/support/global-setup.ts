@@ -1,14 +1,8 @@
-import {
-  acquireTestDatabaseLock,
-  assertTestDatabaseUrl,
-  deriveTestDatabaseUrl,
-  ensureTestDatabase,
-  migrateTestDatabase,
-} from './test-db.js';
+import { assertTestDatabaseUrl, deriveTestDatabaseUrl, prepareTestDatabase } from './test-db.js';
 
 /**
  * Runs once before all tests: creates obrador_test if needed, takes the run-wide lock on it and
- * applies migrations. The returned teardown releases the lock.
+ * applies migrations (releasing the lock if they fail). The returned teardown releases the lock.
  */
 export default async function setup(): Promise<() => Promise<void>> {
   const base = process.env.DATABASE_URL;
@@ -17,8 +11,5 @@ export default async function setup(): Promise<() => Promise<void>> {
       'DATABASE_URL is not set; tests need a Postgres connection (see .env.example).',
     );
   const testUrl = assertTestDatabaseUrl(deriveTestDatabaseUrl(base));
-  await ensureTestDatabase(testUrl);
-  const release = await acquireTestDatabaseLock(testUrl);
-  migrateTestDatabase(testUrl);
-  return release;
+  return prepareTestDatabase(testUrl);
 }

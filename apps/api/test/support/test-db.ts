@@ -51,8 +51,14 @@ export const TEST_DB_LOCK_KEY = 80_481_207;
 export async function acquireTestDatabaseLock(
   testUrl: string,
   key: number = TEST_DB_LOCK_KEY,
+  log: (message: string) => void = console.error,
 ): Promise<() => Promise<void>> {
   const client = new pg.Client({ connectionString: testUrl });
+  // Without a listener, a dropped connection (server restart, terminated backend) is an unhandled
+  // error event that crashes the Vitest process. Report it instead: the lock is gone with it.
+  client.on('error', (error) => {
+    log(`Lost the connection holding the ${TEST_DATABASE_NAME} test lock: ${error.message}`);
+  });
   await client.connect();
   try {
     const { rows } = await client.query<{ locked: boolean }>(
@@ -70,6 +76,25 @@ export async function acquireTestDatabaseLock(
   }
   // Ending the session releases the lock, even if the explicit unlock is never reached.
   return () => client.end();
+}
+
+/**
+ * Global setup body: creates the test database, takes the run-wide lock and migrates. If anything
+ * after taking the lock fails, the lock is released before rethrowing.
+ */
+export async function prepareTestDatabase(
+  testUrl: string,
+  options: { key?: number; migrate?: (testUrl: string) => void } = {},
+): Promise<() => Promise<void>> {
+  await ensureTestDatabase(testUrl);
+  const release = await acquireTestDatabaseLock(testUrl, options.key);
+  try {
+    (options.migrate ?? migrateTestDatabase)(testUrl);
+  } catch (error) {
+    await release();
+    throw error;
+  }
+  return release;
 }
 
 /** Applies the committed migrations to the test database. */
