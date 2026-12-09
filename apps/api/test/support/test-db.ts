@@ -40,6 +40,38 @@ export async function ensureTestDatabase(testUrl: string): Promise<void> {
   }
 }
 
+/** Advisory lock key held for a whole test run (any constant, only has to be shared). */
+export const TEST_DB_LOCK_KEY = 80_481_207;
+
+/**
+ * Takes a session-level advisory lock on obrador_test, on a connection kept open until the
+ * returned release function runs. Two test runs sharing the database would truncate each other's
+ * tables, so the second one fails fast instead of producing random failures.
+ */
+export async function acquireTestDatabaseLock(
+  testUrl: string,
+  key: number = TEST_DB_LOCK_KEY,
+): Promise<() => Promise<void>> {
+  const client = new pg.Client({ connectionString: testUrl });
+  await client.connect();
+  try {
+    const { rows } = await client.query<{ locked: boolean }>(
+      'SELECT pg_try_advisory_lock($1) AS locked',
+      [key],
+    );
+    if (!rows[0]?.locked) {
+      throw new Error(
+        `Another test run is using ${TEST_DATABASE_NAME} (advisory lock ${key} is taken); wait for it to finish.`,
+      );
+    }
+  } catch (error) {
+    await client.end();
+    throw error;
+  }
+  // Ending the session releases the lock, even if the explicit unlock is never reached.
+  return () => client.end();
+}
+
 /** Applies the committed migrations to the test database. */
 export function migrateTestDatabase(testUrl: string): void {
   const apiDir = fileURLToPath(new URL('../..', import.meta.url));

@@ -17,6 +17,9 @@ import { JWT_SECRET, LOGIN_THROTTLE_SECRET } from '../support/api.js';
 import { disconnectTestPrisma, getTestPrisma, resetDatabase } from '../support/test-db.js';
 
 const db = getTestPrisma();
+
+beforeEach(resetDatabase);
+afterAll(disconnectTestPrisma);
 const DAY = 24 * 60 * 60 * 1000;
 const HOUR = 60 * 60 * 1000;
 const T0 = new Date('2026-06-01T12:00:00Z');
@@ -42,9 +45,6 @@ async function token(
 }
 
 describe('refresh token cleanup', () => {
-  beforeEach(resetDatabase);
-  afterAll(disconnectTestPrisma);
-
   it('purges long-revoked and long-expired rows and keeps everything reuse detection still needs', async () => {
     const user = await createTestUser(db, { label: 'ana' });
     const gone = [
@@ -126,9 +126,6 @@ describe('refresh token cleanup', () => {
 });
 
 describe('refresh token cleanup inside the refresh flow', () => {
-  beforeEach(resetDatabase);
-  afterAll(disconnectTestPrisma);
-
   function serviceWith(cleanup: RefreshTokenCleanup) {
     const logger = { error: vi.fn(), warn: vi.fn() };
     const service = createAuthService({

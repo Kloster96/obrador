@@ -9,14 +9,14 @@ import { JWT_SECRET, LOGIN_THROTTLE_SECRET } from '../support/api.js';
 import { disconnectTestPrisma, getTestPrisma, resetDatabase } from '../support/test-db.js';
 
 const db = getTestPrisma();
+
+beforeEach(resetDatabase);
+afterAll(disconnectTestPrisma);
 const client = { ip: '127.0.0.1', userAgent: 'vitest' };
 const WRONG = 'wrong password here';
 const EMAIL = 'stuck@example.test';
 
 describe('failed login registers the attempt before auditing it', () => {
-  beforeEach(resetDatabase);
-  afterAll(disconnectTestPrisma);
-
   it('a throwing audit on the 5th failure still locks the account and keeps the normal answers', async () => {
     const user = await createTestUser(db, { label: 'ana' });
     const audit: AuditService = {
@@ -57,9 +57,6 @@ describe('failed login registers the attempt before auditing it', () => {
 });
 
 describe('login throttle stuck-slot reset is derived from REQUEST_TIMEOUT_MS', () => {
-  beforeEach(resetDatabase);
-  afterAll(disconnectTestPrisma);
-
   const T = new Date('2030-01-01T12:00:00.000Z');
   const ageRow = (seconds: number) =>
     db.loginThrottle.update({

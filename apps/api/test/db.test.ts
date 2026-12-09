@@ -1,5 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { randomInt } from 'node:crypto';
 import {
+  acquireTestDatabaseLock,
   assertTestDatabaseUrl,
   deriveTestDatabaseUrl,
   disconnectTestPrisma,
@@ -51,5 +53,24 @@ describe('test database', () => {
     await expect(
       db.organization.create({ data: { legalName: 'Dos S.A.', taxId: '30-12345678-9' } }),
     ).rejects.toMatchObject({ code: 'P2002' });
+  });
+});
+
+describe('test database lock', () => {
+  const testUrl = () => assertTestDatabaseUrl(process.env.DATABASE_URL);
+
+  it('is already held by this run, so a second run would fail fast', async () => {
+    await expect(acquireTestDatabaseLock(testUrl())).rejects.toThrow(
+      /another test run is using obrador_test/i,
+    );
+  });
+
+  it('can be taken once, refuses a second taker and is free again after release', async () => {
+    const key = 1_000_000 + randomInt(1_000_000);
+    const release = await acquireTestDatabaseLock(testUrl(), key);
+    await expect(acquireTestDatabaseLock(testUrl(), key)).rejects.toThrow(/another test run/i);
+    await release();
+    const again = await acquireTestDatabaseLock(testUrl(), key);
+    await again();
   });
 });
