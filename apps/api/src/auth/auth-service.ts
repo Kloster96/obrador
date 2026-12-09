@@ -307,7 +307,9 @@ export function createAuthService(deps: AuthServiceDeps): AuthService {
       // logger cannot turn it into an unhandled rejection: reportBestEffortFailure never throws).
       void cleanup
         .runIfDue()
-        .catch((error: unknown) => reportBestEffortFailure(deps.logger, error));
+        .catch((error: unknown) =>
+          reportBestEffortFailure(deps.logger, error, 'Refresh token purge failed'),
+        );
       return result;
     },
 

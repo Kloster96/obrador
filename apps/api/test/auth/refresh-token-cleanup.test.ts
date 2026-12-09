@@ -205,6 +205,11 @@ describe('refresh token cleanup inside the refresh flow', () => {
 
     await purgeFailed;
     await vi.waitFor(() => expect(logger.error).toHaveBeenCalledTimes(1));
+    // Its own message: an operator must tell it apart from a failed post-commit audit write.
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.objectContaining({ errName: 'Error' }),
+      'Refresh token purge failed',
+    );
     expect(JSON.stringify(logger.error.mock.calls)).not.toContain(session.refreshToken);
   });
 

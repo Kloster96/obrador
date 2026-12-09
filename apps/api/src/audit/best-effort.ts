@@ -15,10 +15,15 @@ import type { AuditService } from './audit-service.js';
 
 export type BestEffortLogger = Pick<Logger, 'error'>;
 
-/** Logs a swallowed post-commit failure without any secret: only the error name and code. */
+/**
+ * Logs a swallowed failure without any secret: only the error name and code. `message` defaults to
+ * the post-commit wording; work that is not tied to a committed change (the refresh-token purge)
+ * passes its own, so operators can tell the two apart.
+ */
 export function reportBestEffortFailure(
   logger: BestEffortLogger | undefined,
   error: unknown,
+  message = 'Best-effort job failed after the change was committed',
 ): void {
   try {
     const { name, code } = (error ?? {}) as { name?: unknown; code?: unknown };
@@ -27,7 +32,7 @@ export function reportBestEffortFailure(
         errName: typeof name === 'string' ? name : undefined,
         errCode: typeof code === 'string' ? code : undefined,
       },
-      'Best-effort job failed after the change was committed',
+      message,
     );
   } catch {
     // A broken logger must not change the outcome either.
