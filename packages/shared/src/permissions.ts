@@ -31,6 +31,15 @@ export const PERMISSIONS = {
   'employees.create': [ADMIN, HSE],
   'employees.update': [ADMIN, HSE],
   'employees.deactivate': [ADMIN, HSE],
+  // Document types (the catalogue of documents the organization asks for). `scope` and
+  // `isMedical` never change after creation.
+  'document-types.read': EVERY_HUMAN_ROLE,
+  'document-types.create': [ADMIN, HSE],
+  'document-types.update': [ADMIN, HSE],
+  'document-types.deactivate': [ADMIN, HSE],
+  // Which document types each client requires.
+  'client-requirements.read': EVERY_HUMAN_ROLE,
+  'client-requirements.manage': [ADMIN, HSE],
 } as const satisfies Record<string, readonly Role[]>;
 
 export type Permission = keyof typeof PERMISSIONS;

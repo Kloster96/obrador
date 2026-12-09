@@ -8,3 +8,5 @@ export * from './cuit.js';
 export * from './cuil.js';
 export * from './clients.js';
 export * from './employees.js';
+export * from './document-types.js';
+export * from './client-requirements.js';

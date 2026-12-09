@@ -89,6 +89,12 @@ Fuente única: `PERMISSIONS` en `packages/shared/src/permissions.ts`. Lo que no 
 | Crear empleados (`employees.create`)                               |  Sí   | Sí  |     No     |   No   |
 | Editar empleados (`employees.update`)                              |  Sí   | Sí  |     No     |   No   |
 | Desactivar y reactivar empleados (`employees.deactivate`)          |  Sí   | Sí  |     No     |   No   |
+| Ver tipos de documento (`document-types.read`)                     |  Sí   | Sí  |     Sí     |   Sí   |
+| Crear tipos de documento (`document-types.create`)                 |  Sí   | Sí  |     No     |   No   |
+| Editar tipos de documento (`document-types.update`)                |  Sí   | Sí  |     No     |   No   |
+| Desactivar y reactivar tipos (`document-types.deactivate`)         |  Sí   | Sí  |     No     |   No   |
+| Ver requisitos de un cliente (`client-requirements.read`)          |  Sí   | Sí  |     Sí     |   Sí   |
+| Agregar y quitar requisitos (`client-requirements.manage`)         |  Sí   | Sí  |     No     |   No   |
 
 (1) SUPERVISOR ve **solo** los empleados que tiene asignados (los demás responden 404), y DNI y CUIL salen enmascarados para SUPERVISOR y VIEWER. Ver [Datos personales de empleados](#datos-personales-de-empleados).
 

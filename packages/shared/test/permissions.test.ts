@@ -57,6 +57,38 @@ describe('permission matrix (role x action)', () => {
     expect(hasPermission(ROLES.SERVICE, 'employees.read')).toBe(false);
   });
 
+  it('lets ADMIN and HSE manage document types, and every human role read them', () => {
+    for (const permission of [
+      'document-types.create',
+      'document-types.update',
+      'document-types.deactivate',
+    ] as const) {
+      for (const role of [ROLES.ADMIN, ROLES.HSE]) {
+        expect(hasPermission(role, permission), `${role} ${permission}`).toBe(true);
+      }
+      for (const role of [ROLES.SUPERVISOR, ROLES.VIEWER, ROLES.SERVICE]) {
+        expect(hasPermission(role, permission), `${role} ${permission}`).toBe(false);
+      }
+    }
+    for (const role of [ROLES.ADMIN, ROLES.HSE, ROLES.SUPERVISOR, ROLES.VIEWER]) {
+      expect(hasPermission(role, 'document-types.read'), `${role} document-types.read`).toBe(true);
+    }
+    expect(hasPermission(ROLES.SERVICE, 'document-types.read')).toBe(false);
+  });
+
+  it('lets ADMIN and HSE manage client requirements, and every human role read them', () => {
+    for (const role of [ROLES.ADMIN, ROLES.HSE]) {
+      expect(hasPermission(role, 'client-requirements.manage'), role).toBe(true);
+    }
+    for (const role of [ROLES.SUPERVISOR, ROLES.VIEWER, ROLES.SERVICE]) {
+      expect(hasPermission(role, 'client-requirements.manage'), role).toBe(false);
+    }
+    for (const role of [ROLES.ADMIN, ROLES.HSE, ROLES.SUPERVISOR, ROLES.VIEWER]) {
+      expect(hasPermission(role, 'client-requirements.read'), role).toBe(true);
+    }
+    expect(hasPermission(ROLES.SERVICE, 'client-requirements.read')).toBe(false);
+  });
+
   it('gives every human role self-service actions', () => {
     const selfService: Permission[] = [
       'auth.me',
