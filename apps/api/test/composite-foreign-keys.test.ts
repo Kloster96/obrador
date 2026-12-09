@@ -95,3 +95,91 @@ describe('UserToken.userId and UserToken.createdById', () => {
     expect(await db.userToken.count()).toBe(0);
   });
 });
+
+describe('moving a user to another organization (ON UPDATE RESTRICT)', () => {
+  // CASCADE would silently carry the user's tokens into the other organization; RESTRICT makes
+  // the database refuse the move while any token still points at the user.
+  const moveUser = (userId: string, organizationId: string) =>
+    db.user.update({ where: { id: userId }, data: { organizationId } });
+
+  const expectMoveRejected = async (a: { userId: string; organizationId: string }, to: string) => {
+    await expect(moveUser(a.userId, to)).rejects.toMatchObject(foreignKeyViolation);
+    expect(await db.user.findUniqueOrThrow({ where: { id: a.userId } })).toMatchObject({
+      organizationId: a.organizationId,
+    });
+  };
+
+  it('is rejected while the user owns a refresh token', async () => {
+    const { a, b } = await twoOrganizations();
+    await db.refreshToken.create({
+      data: {
+        organizationId: a.organizationId,
+        userId: a.userId,
+        familyId: randomUUID(),
+        tokenHash: `hash-${randomUUID()}`,
+        expiresAt: future(),
+      },
+    });
+    await expectMoveRejected(a, b.organizationId);
+    expect(await db.refreshToken.count({ where: { organizationId: a.organizationId } })).toBe(1);
+  });
+
+  it('is rejected while the user owns a user token', async () => {
+    const { a, b } = await twoOrganizations();
+    await db.userToken.create({
+      data: {
+        organizationId: a.organizationId,
+        userId: a.userId,
+        type: 'INVITE',
+        tokenHash: `hash-${randomUUID()}`,
+        expiresAt: future(),
+      },
+    });
+    await expectMoveRejected(a, b.organizationId);
+  });
+
+  it('is rejected while the user created a user token for someone else', async () => {
+    const { a, b } = await twoOrganizations();
+    const invited = await db.user.create({
+      data: {
+        organizationId: a.organizationId,
+        email: 'invited@example.test',
+        firstName: 'Invited',
+        lastName: 'Tester',
+        role: 'HSE',
+      },
+    });
+    await db.userToken.create({
+      data: {
+        organizationId: a.organizationId,
+        userId: invited.id,
+        createdById: a.userId,
+        type: 'INVITE',
+        tokenHash: `hash-${randomUUID()}`,
+        expiresAt: future(),
+      },
+    });
+    await expectMoveRejected(a, b.organizationId);
+  });
+});
+
+describe('composite foreign keys in the catalog', () => {
+  it('all three refuse both delete and update of the referenced user (RESTRICT)', async () => {
+    // A behavioral test cannot isolate the creator FK (moving its user also breaks the owner FK),
+    // so the actions are read from pg_constraint: 'r' = RESTRICT.
+    const rows = await db.$queryRaw<{ name: string; onUpdate: string; onDelete: string }[]>`
+      SELECT conname AS name, confupdtype::text AS "onUpdate", confdeltype::text AS "onDelete"
+      FROM pg_constraint
+      WHERE contype = 'f' AND conname IN (
+        'RefreshToken_userId_organizationId_fkey',
+        'UserToken_userId_organizationId_fkey',
+        'UserToken_createdById_organizationId_fkey'
+      )
+      ORDER BY conname`;
+    expect(rows).toEqual([
+      { name: 'RefreshToken_userId_organizationId_fkey', onUpdate: 'r', onDelete: 'r' },
+      { name: 'UserToken_createdById_organizationId_fkey', onUpdate: 'r', onDelete: 'r' },
+      { name: 'UserToken_userId_organizationId_fkey', onUpdate: 'r', onDelete: 'r' },
+    ]);
+  });
+});
