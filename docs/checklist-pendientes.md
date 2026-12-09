@@ -39,6 +39,11 @@ Hallazgos de la última ronda de los dos jueces sobre `4770f4c..HEAD`. Ninguno e
 - [x] Tests que prueben que **leer relaciones entre organizaciones es imposible**: una fila de la organización A no puede referenciar una de la B (lo rechaza la base), y ninguna consulta, ni siquiera con ids adivinados, devuelve filas de la otra organización a través de una relación.
   - **Hecho:** la base rechaza la fila (`test/composite-foreign-keys.test.ts`, `test/auth/refresh-grace.test.ts`); y ninguna consulta alcanza otra organización por una relación porque `include`, el `select` de relaciones y los filtros u orden por relación fallan cerrados (`test/scoped-prisma.test.ts`, bloque "relations fail closed"). No quedó ningún hueco que justifique un test nuevo.
 
+## Deuda de la revisión de la Fase 2 (bloques A y B)
+
+- [ ] **Migraciones de claves de organización sobre tablas grandes** (los dos jueces, sugerencia). `ADD CONSTRAINT ... FOREIGN KEY` valida todas las filas con un lock que bloquea las escrituras de la tabla (y del login y el refresh, si es `RefreshToken`) mientras dura. Con tablas grandes: agregar la clave con `NOT VALID` y correr `VALIDATE CONSTRAINT` en una migración aparte, que no bloquea las escrituras. Hoy las tablas son chicas y no hace falta.
+- [ ] **Purgas concurrentes entre procesos duplican trabajo** (un juez, sugerencia). Con varios procesos, dos corridas a la vez eligen los mismos primeros N ids (sin orden), la segunda espera los locks de fila de la primera y después borra 0. No rompe nada y siempre termina gracias al tope de lotes por corrida. Opciones: `FOR UPDATE SKIP LOCKED` en la selección, o un orden distinto por proceso.
+
 ## Fase 4
 
 - [ ] **PRIORIDAD ALTA: el supervisor con mala señal (respuesta de refresh perdida).**
