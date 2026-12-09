@@ -37,6 +37,8 @@ export const AUDIT_ACTIONS = [
   'DOCUMENT_TYPE_UPDATED',
   'DOCUMENT_TYPE_DEACTIVATED',
   'DOCUMENT_TYPE_ACTIVATED',
+  'CLIENT_REQUIREMENT_ADDED',
+  'CLIENT_REQUIREMENT_REMOVED',
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
@@ -73,6 +75,9 @@ const ALLOWED_FIELDS = new Set([
   'requiresReview',
   'mandatoryForAll',
   'isMedical',
+  // Client requirements (which client requires which document type)
+  'clientId',
+  'documentTypeId',
 ]);
 
 const MAX_STRING_LENGTH = 255;

@@ -229,3 +229,80 @@ describe('Employee.supervisorId', () => {
     expect(rows).toEqual([{ onUpdate: 'r', onDelete: 'r' }]);
   });
 });
+
+describe('ClientRequirement', () => {
+  async function fixtures() {
+    const { a, b } = await twoOrganizations();
+    const clientA = await db.client.create({
+      data: { organizationId: a.organizationId, name: 'Cliente A', taxId: '30-00000101-0' },
+    });
+    const clientB = await db.client.create({
+      data: { organizationId: b.organizationId, name: 'Cliente B', taxId: '30-00000102-0' },
+    });
+    const typeA = await db.documentType.create({
+      data: { organizationId: a.organizationId, name: 'ART', scope: 'EMPLOYEE' },
+    });
+    const typeB = await db.documentType.create({
+      data: { organizationId: b.organizationId, name: 'ART', scope: 'EMPLOYEE' },
+    });
+    return { a, b, clientA, clientB, typeA, typeB };
+  }
+
+  it('accepts a client and a document type of the same organization', async () => {
+    const { a, clientA, typeA } = await fixtures();
+    await expect(
+      db.clientRequirement.create({
+        data: { organizationId: a.organizationId, clientId: clientA.id, documentTypeId: typeA.id },
+      }),
+    ).resolves.toMatchObject({ clientId: clientA.id, documentTypeId: typeA.id });
+  });
+
+  it('rejects a requirement of organization A on a client of organization B', async () => {
+    const { a, clientB, typeA } = await fixtures();
+    await expect(
+      db.clientRequirement.create({
+        data: { organizationId: a.organizationId, clientId: clientB.id, documentTypeId: typeA.id },
+      }),
+    ).rejects.toMatchObject(foreignKeyViolation);
+    expect(await db.clientRequirement.count()).toBe(0);
+  });
+
+  it('rejects a requirement of organization A on a document type of organization B', async () => {
+    const { a, clientA, typeB } = await fixtures();
+    await expect(
+      db.clientRequirement.create({
+        data: { organizationId: a.organizationId, clientId: clientA.id, documentTypeId: typeB.id },
+      }),
+    ).rejects.toMatchObject(foreignKeyViolation);
+    expect(await db.clientRequirement.count()).toBe(0);
+  });
+
+  it('refuses to delete the referenced client or type while a requirement exists (RESTRICT)', async () => {
+    const rows = await db.$queryRaw<{ name: string; onUpdate: string; onDelete: string }[]>`
+      SELECT conname AS name, confupdtype::text AS "onUpdate", confdeltype::text AS "onDelete"
+      FROM pg_constraint
+      WHERE conname IN (
+        'ClientRequirement_clientId_organizationId_fkey',
+        'ClientRequirement_documentTypeId_organizationId_fkey')
+      ORDER BY conname`;
+    expect(rows).toEqual([
+      { name: 'ClientRequirement_clientId_organizationId_fkey', onUpdate: 'r', onDelete: 'r' },
+      {
+        name: 'ClientRequirement_documentTypeId_organizationId_fkey',
+        onUpdate: 'r',
+        onDelete: 'r',
+      },
+    ]);
+  });
+
+  it('allows a type only once per client (unique)', async () => {
+    const { a, clientA, typeA } = await fixtures();
+    const data = {
+      organizationId: a.organizationId,
+      clientId: clientA.id,
+      documentTypeId: typeA.id,
+    };
+    await db.clientRequirement.create({ data });
+    await expect(db.clientRequirement.create({ data })).rejects.toMatchObject({ code: 'P2002' });
+  });
+});

@@ -122,3 +122,9 @@ export async function createTestDocumentType(
     },
   });
 }
+
+/** Creates a client requirement directly in the database (unscoped: test setup only). */
+export const createTestRequirement = (
+  db: PrismaClient,
+  options: { organizationId: string; clientId: string; documentTypeId: string },
+) => db.clientRequirement.create({ data: options });

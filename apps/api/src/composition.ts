@@ -6,6 +6,8 @@ import { createAccountRouter } from './accounts/routes.js';
 import type { Mailer } from './mail/mailer.js';
 import { createClientService } from './clients/client-service.js';
 import { createClientsRouter } from './clients/routes.js';
+import { createRequirementService } from './client-requirements/requirement-service.js';
+import { createClientRequirementsRouter } from './client-requirements/routes.js';
 import { createDocumentTypeService } from './document-types/document-type-service.js';
 import { createDocumentTypesRouter } from './document-types/routes.js';
 import { createEmployeeService } from './employees/employee-service.js';
@@ -98,6 +100,7 @@ export function createApiModule({
   const clients = createClientService({ audit, logger });
   const employees = createEmployeeService({ audit, logger });
   const documentTypes = createDocumentTypeService({ audit, logger });
+  const requirements = createRequirementService({ audit, logger });
 
   return {
     requireAuth,
@@ -109,6 +112,7 @@ export function createApiModule({
       app.use(createClientsRouter({ clients, requireAuth }));
       app.use(createEmployeesRouter({ employees, requireAuth }));
       app.use(createDocumentTypesRouter({ documentTypes, requireAuth }));
+      app.use(createClientRequirementsRouter({ requirements, requireAuth }));
     },
   };
 }

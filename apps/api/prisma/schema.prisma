@@ -48,13 +48,14 @@ model Organization {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  users         User[]
-  refreshTokens RefreshToken[]
-  userTokens    UserToken[]
-  auditLogs     AuditLog[]
-  clients       Client[]
-  employees     Employee[]
-  documentTypes DocumentType[]
+  users              User[]
+  refreshTokens      RefreshToken[]
+  userTokens         UserToken[]
+  auditLogs          AuditLog[]
+  clients            Client[]
+  employees          Employee[]
+  documentTypes      DocumentType[]
+  clientRequirements ClientRequirement[]
 }
 
 /// Users are never deleted, only deactivated (isActive = false).
@@ -97,7 +98,8 @@ model Client {
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
-  organization Organization @relation(fields: [organizationId], references: [id])
+  organization Organization        @relation(fields: [organizationId], references: [id])
+  requirements ClientRequirement[]
 
   /// Target of the composite foreign keys of org-owned child tables (ADR-005).
   @@unique([id, organizationId])
@@ -160,11 +162,33 @@ model DocumentType {
   createdAt           DateTime      @default(now())
   updatedAt           DateTime      @updatedAt
 
-  organization Organization @relation(fields: [organizationId], references: [id])
+  organization Organization        @relation(fields: [organizationId], references: [id])
+  requiredBy   ClientRequirement[]
 
   /// Target of the composite foreign keys of org-owned child tables (ADR-005).
   @@unique([id, organizationId])
   @@unique([organizationId, name])
+}
+
+/// Explicit join model "this client requires this document type" (never an implicit many-to-many:
+/// its hidden join table would have no organizationId). It is configuration, not history, so
+/// removing a requirement deletes the row (recorded in the audit trail).
+model ClientRequirement {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  clientId       String   @db.Uuid
+  documentTypeId String   @db.Uuid
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  client       Client       @relation(fields: [clientId, organizationId], references: [id, organizationId], onUpdate: Restrict)
+  documentType DocumentType @relation(fields: [documentTypeId, organizationId], references: [id, organizationId], onUpdate: Restrict)
+
+  /// Target of the composite foreign keys of org-owned child tables (ADR-005).
+  @@unique([id, organizationId])
+  @@unique([clientId, documentTypeId])
+  @@index([organizationId])
+  @@index([documentTypeId])
 }
 
 /// Failed-login counter and lock, keyed by HMAC-SHA256(LOGIN_THROTTLE_SECRET, normalized email) so

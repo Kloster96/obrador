@@ -127,6 +127,9 @@ describe('route enumeration', () => {
         'PATCH /api/document-types/:id',
         'POST /api/document-types/:id/deactivate',
         'POST /api/document-types/:id/activate',
+        'GET /api/clients/:clientId/requirements',
+        'POST /api/clients/:clientId/requirements',
+        'DELETE /api/clients/:clientId/requirements/:documentTypeId',
       ]),
     );
   });
