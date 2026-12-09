@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   EXPIRED_RETENTION_MS,
+  MAX_BATCHES_PER_RUN,
   PURGE_BATCH_SIZE,
   REVOKED_RETENTION_MS,
   createRefreshTokenCleanup,
@@ -86,17 +87,33 @@ describe('refresh token cleanup', () => {
     expect(await db.refreshToken.count()).toBe(0);
   });
 
-  it('deletes at most one batch per run; a backlog drains run by run', async () => {
+  it('keeps deleting batches while they come back full and stops at the first partial one', async () => {
     const user = await createTestUser(db, { label: 'ana' });
     for (let i = 0; i < 5; i += 1) await token(user, `old-${i}`, { expiresIn: -2 * DAY });
+    await token(user, 'live', { expiresIn: 20 * DAY });
+    const cleanup = createRefreshTokenCleanup({ prisma: db, now: () => T0, batchSize: 2 });
+
+    await cleanup.runIfDue(); // batches of 2, 2 and 1: the partial one ends the run
+
+    expect(await db.refreshToken.count()).toBe(1);
+  });
+
+  it('stops after MAX_BATCHES_PER_RUN full batches; the rest drains in the next runs', async () => {
+    const user = await createTestUser(db, { label: 'ana' });
+    for (let i = 0; i < 7; i += 1) await token(user, `old-${i}`, { expiresIn: -2 * DAY });
     let at = T0;
-    const cleanup = createRefreshTokenCleanup({ prisma: db, now: () => at, batchSize: 2 });
+    const cleanup = createRefreshTokenCleanup({
+      prisma: db,
+      now: () => at,
+      batchSize: 2,
+      maxBatchesPerRun: 2,
+    });
 
     await cleanup.runIfDue();
-    expect(await db.refreshToken.count()).toBe(3);
+    expect(await db.refreshToken.count()).toBe(3); // 2 batches of 2 deleted, cap reached
     at = new Date(T0.getTime() + 61 * 60 * 1000);
     await cleanup.runIfDue();
-    expect(await db.refreshToken.count()).toBe(1);
+    expect(await db.refreshToken.count()).toBe(0);
   });
 
   it('never runs twice in parallel, even when the previous run outlives the interval', async () => {
@@ -118,10 +135,11 @@ describe('refresh token cleanup', () => {
     expect(deleteMany).not.toHaveBeenCalled(); // nothing selected, nothing to delete
   });
 
-  it('exposes the retention windows and the batch size used by the docs', () => {
+  it('exposes the retention windows and the batch size and cap used by the docs', () => {
     expect(REVOKED_RETENTION_MS).toBe(30 * DAY);
     expect(EXPIRED_RETENTION_MS).toBe(DAY);
     expect(PURGE_BATCH_SIZE).toBe(1000);
+    expect(MAX_BATCHES_PER_RUN).toBe(20);
   });
 });
 
