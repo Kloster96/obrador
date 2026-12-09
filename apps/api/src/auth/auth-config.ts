@@ -1,3 +1,4 @@
+import { DEFAULT_REQUEST_TIMEOUT_MS } from './login-throttle.js';
 import { REFRESH_GRACE_SECONDS } from './session-policy.js';
 
 export interface RateLimitConfig {
@@ -10,6 +11,8 @@ export interface AuthConfig {
   jwtAccessSecret: string;
   /** HMAC key for the login throttle (LOGIN_THROTTLE_SECRET). */
   loginThrottleSecret: string;
+  /** REQUEST_TIMEOUT_MS: also sizes the login throttle's stuck-slot threshold (2x this value). */
+  requestTimeoutMs: number;
   /** Grace period of a just-rotated refresh token, in seconds (overridable in tests). */
   refreshGraceSeconds: number;
   /**
@@ -56,11 +59,13 @@ export function buildAuthConfig(options: {
   loginThrottleSecret: string;
   nodeEnv: string;
   refreshGraceSeconds?: number;
+  requestTimeoutMs?: number;
   rateLimits?: Partial<AuthConfig['rateLimits']>;
 }): AuthConfig {
   return {
     jwtAccessSecret: options.jwtAccessSecret,
     loginThrottleSecret: options.loginThrottleSecret,
+    requestTimeoutMs: options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS,
     refreshGraceSeconds: options.refreshGraceSeconds ?? REFRESH_GRACE_SECONDS,
     secureCookies: options.nodeEnv === 'production',
     rateLimits: { ...DEFAULT_RATE_LIMITS, ...options.rateLimits },

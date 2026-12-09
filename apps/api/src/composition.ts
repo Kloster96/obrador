@@ -49,7 +49,11 @@ export function createApiModule({
 }: ApiModuleDeps): ApiModule {
   const scopeFor = (organizationId: string) => scopedPrisma(prisma, organizationId);
   const audit = createAuditService(prisma);
-  const throttle = createLoginThrottle({ prisma, secret: config.loginThrottleSecret });
+  const throttle = createLoginThrottle({
+    prisma,
+    secret: config.loginThrottleSecret,
+    requestTimeoutMs: config.requestTimeoutMs,
+  });
   const requireAuth = createRequireAuth({ jwtAccessSecret: config.jwtAccessSecret, scopeFor });
   const authService = createAuthService({
     prisma,

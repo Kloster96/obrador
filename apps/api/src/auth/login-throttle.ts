@@ -17,8 +17,16 @@ import { MAX_FAILED_ATTEMPTS, evaluateFailure, isLocked } from './lockout.js';
 /** Unlocked rows not touched for this long are deleted (counts do not live forever). */
 export const STALE_AFTER_MS = 24 * 60 * 60 * 1000;
 const CLEANUP_EVERY_MS = 60 * 60 * 1000;
-/** Twice the maximum REQUEST_TIMEOUT_MS default: a reserved slot older than this is abandoned. */
-export const STUCK_AFTER_MS = 60 * 1000;
+/** Same as the REQUEST_TIMEOUT_MS default; the real value is passed in by the composition root. */
+export const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
+/**
+ * A reserved slot whose row has not been touched for this many multiples of REQUEST_TIMEOUT_MS is
+ * considered abandoned. An in-flight attempt lives at most one request timeout (plus the work
+ * that runs after it answers), so the threshold must be strictly greater than that; 2x leaves a
+ * full timeout of margin. Too small a value would reopen 5 guesses per window while the 5th
+ * attempt is still running, instead of 5 per 15-minute lock.
+ */
+export const STUCK_TIMEOUT_MULTIPLIER = 2;
 
 export const normalizeEmail = (email: string): string => email.trim().toLowerCase();
 
@@ -59,9 +67,13 @@ export interface LoginThrottle {
 export function createLoginThrottle(deps: {
   prisma: PrismaClient;
   secret: string;
+  /** REQUEST_TIMEOUT_MS: no attempt stays in flight longer than this. */
+  requestTimeoutMs?: number;
   now?: () => Date;
 }): LoginThrottle {
   const { prisma, secret } = deps;
+  const stuckAfterMs =
+    STUCK_TIMEOUT_MULTIPLIER * (deps.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS);
   const now = deps.now ?? (() => new Date());
   let lastCleanup = 0;
 
@@ -85,7 +97,8 @@ export function createLoginThrottle(deps: {
       // INSERT ... ON CONFLICT DO NOTHING: concurrent first attempts cannot collide.
       await prisma.loginThrottle.createMany({ data: [{ keyHash }], skipDuplicates: true });
       // An expired lock starts a fresh set of attempts. So do slots left taken by attempts that
-      // never finished (e.g. a crash mid-request): no request lives longer than STUCK_AFTER_MS.
+      // never finished (e.g. a crash mid-request): no request lives longer than the request timeout,
+      // and the threshold is twice that.
       await prisma.loginThrottle.updateMany({
         where: {
           keyHash,
@@ -94,7 +107,7 @@ export function createLoginThrottle(deps: {
             {
               lockedUntil: null,
               failedAttempts: { gte: MAX_FAILED_ATTEMPTS },
-              updatedAt: { lt: new Date(at.getTime() - STUCK_AFTER_MS) },
+              updatedAt: { lt: new Date(at.getTime() - stuckAfterMs) },
             },
           ],
         },

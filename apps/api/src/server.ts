@@ -25,6 +25,7 @@ function main(): void {
       jwtAccessSecret: env.JWT_ACCESS_SECRET,
       loginThrottleSecret: env.LOGIN_THROTTLE_SECRET,
       nodeEnv: env.NODE_ENV,
+      requestTimeoutMs: env.REQUEST_TIMEOUT_MS,
     }),
     hasher: createPasswordHasher(hashProfileFor(env.NODE_ENV)),
     mailer: createSmtpMailer({

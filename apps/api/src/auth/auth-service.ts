@@ -107,6 +107,15 @@ export function createAuthService(deps: AuthServiceDeps): AuthService {
     );
   };
 
+  /** Runs an audit write after the change is persisted; a failure is logged and swallowed. */
+  async function auditBestEffort(work: () => Promise<unknown>): Promise<void> {
+    try {
+      await work();
+    } catch (error) {
+      onDeferredError(error);
+    }
+  }
+
   const toAuthUser = (user: {
     id: string;
     organizationId: string;
@@ -169,14 +178,16 @@ export function createAuthService(deps: AuthServiceDeps): AuthService {
     reason: string,
     client: ClientInfo,
   ) {
-    await audit.record({
-      organizationId,
-      action: 'AUTH_LOGIN_FAILURE',
-      entityType: 'User',
-      entityId,
-      after: { email, reason },
-      ...client,
-    });
+    await auditBestEffort(() =>
+      audit.record({
+        organizationId,
+        action: 'AUTH_LOGIN_FAILURE',
+        entityType: 'User',
+        entityId,
+        after: { email, reason },
+        ...client,
+      }),
+    );
   }
 
   /**
@@ -192,14 +203,16 @@ export function createAuthService(deps: AuthServiceDeps): AuthService {
   ) {
     const result = await throttle.registerFailure(email, attempt);
     if (!result.locked) return;
-    await audit.record({
-      organizationId: org.organizationId,
-      action: 'AUTH_ACCOUNT_LOCKED',
-      entityType: 'User',
-      entityId: org.entityId,
-      after: { email, lockedUntil: result.lockedUntil },
-      ...client,
-    });
+    await auditBestEffort(() =>
+      audit.record({
+        organizationId: org.organizationId,
+        action: 'AUTH_ACCOUNT_LOCKED',
+        entityType: 'User',
+        entityId: org.entityId,
+        after: { email, lockedUntil: result.lockedUntil },
+        ...client,
+      }),
+    );
   }
 
   return {
@@ -226,8 +239,10 @@ export function createAuthService(deps: AuthServiceDeps): AuthService {
         return locked();
       }
       const failed = async (reason: string): Promise<never> => {
-        await auditLoginFailure(subject.organizationId, subject.entityId, email, reason, client);
+        // Register FIRST so the lock is set even if the audit write fails (a row stranded at 5
+        // attempts without a lock would be reset by the stuck-slot rule), then audit best-effort.
         await registerFailedAttempt(subject, email, reservation.attempt, client);
+        await auditLoginFailure(subject.organizationId, subject.entityId, email, reason, client);
         throw invalidCredentials();
       };
 
