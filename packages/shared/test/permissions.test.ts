@@ -27,6 +27,36 @@ describe('permission matrix (role x action)', () => {
     }
   });
 
+  it('lets only ADMIN create clients, while every human role reads them', () => {
+    expect(hasPermission(ROLES.ADMIN, 'clients.create')).toBe(true);
+    for (const role of [ROLES.HSE, ROLES.SUPERVISOR, ROLES.VIEWER, ROLES.SERVICE]) {
+      expect(hasPermission(role, 'clients.create'), `${role} clients.create`).toBe(false);
+    }
+    for (const role of [ROLES.ADMIN, ROLES.HSE, ROLES.SUPERVISOR, ROLES.VIEWER]) {
+      expect(hasPermission(role, 'clients.read'), `${role} clients.read`).toBe(true);
+    }
+    expect(hasPermission(ROLES.SERVICE, 'clients.read')).toBe(false);
+  });
+
+  it('lets ADMIN and HSE manage employees, and every human role read them', () => {
+    for (const permission of [
+      'employees.create',
+      'employees.update',
+      'employees.deactivate',
+    ] as const) {
+      for (const role of [ROLES.ADMIN, ROLES.HSE]) {
+        expect(hasPermission(role, permission), `${role} ${permission}`).toBe(true);
+      }
+      for (const role of [ROLES.SUPERVISOR, ROLES.VIEWER, ROLES.SERVICE]) {
+        expect(hasPermission(role, permission), `${role} ${permission}`).toBe(false);
+      }
+    }
+    for (const role of [ROLES.ADMIN, ROLES.HSE, ROLES.SUPERVISOR, ROLES.VIEWER]) {
+      expect(hasPermission(role, 'employees.read'), `${role} employees.read`).toBe(true);
+    }
+    expect(hasPermission(ROLES.SERVICE, 'employees.read')).toBe(false);
+  });
+
   it('gives every human role self-service actions', () => {
     const selfService: Permission[] = [
       'auth.me',

@@ -22,6 +22,15 @@ export const PERMISSIONS = {
   'users.recovery-link': [ADMIN],
   'users.revoke-sessions': [ADMIN],
   'users.unlock': [ADMIN],
+  // Clients (the companies the contractor works for)
+  'clients.read': EVERY_HUMAN_ROLE,
+  'clients.create': [ADMIN],
+  // Employees. SUPERVISOR reads only the employees assigned to them (object-level rule in the
+  // service), and DNI/CUIL come masked for SUPERVISOR and VIEWER.
+  'employees.read': EVERY_HUMAN_ROLE,
+  'employees.create': [ADMIN, HSE],
+  'employees.update': [ADMIN, HSE],
+  'employees.deactivate': [ADMIN, HSE],
 } as const satisfies Record<string, readonly Role[]>;
 
 export type Permission = keyof typeof PERMISSIONS;

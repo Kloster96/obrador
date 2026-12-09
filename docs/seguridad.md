@@ -81,6 +81,25 @@ Fuente única: `PERMISSIONS` en `packages/shared/src/permissions.ts`. Lo que no 
 | Generar enlace de recuperación (`users.recovery-link`)             |  Sí   | No  |     No     |   No   |
 | Revocar todas las sesiones de un usuario (`users.revoke-sessions`) |  Sí   | No  |     No     |   No   |
 | Desbloquear una cuenta (`users.unlock`)                            |  Sí   | No  |     No     |   No   |
+| Ver clientes (`clients.read`)                                      |  Sí   | Sí  |     Sí     |   Sí   |
+| Crear clientes (`clients.create`)                                  |  Sí   | No  |     No     |   No   |
+| Ver empleados (`employees.read`) (1)                               |  Sí   | Sí  |     Sí     |   Sí   |
+| Crear empleados (`employees.create`)                               |  Sí   | Sí  |     No     |   No   |
+| Editar empleados (`employees.update`)                              |  Sí   | Sí  |     No     |   No   |
+| Desactivar y reactivar empleados (`employees.deactivate`)          |  Sí   | Sí  |     No     |   No   |
+
+(1) SUPERVISOR ve **solo** los empleados que tiene asignados (los demás responden 404), y DNI y CUIL salen enmascarados para SUPERVISOR y VIEWER. Ver [Datos personales de empleados](#datos-personales-de-empleados).
+
+### Datos personales de empleados
+
+El DNI y el CUIL son datos personales (Ley 25.326): se muestran completos solo a quien los necesita para trabajar.
+
+| Respuesta                          | ADMIN y HSE | SUPERVISOR y VIEWER |
+| ---------------------------------- | ----------- | ------------------- |
+| Listado (`GET /api/employees`)     | enmascarado | enmascarado         |
+| Detalle (`GET /api/employees/:id`) | completo    | enmascarado         |
+
+Máscaras: CUIL `20-12345678-6` se ve `20-****5678-6` (prefijo, últimos 4 dígitos del número y verificador); DNI `12345678` se ve `****5678` (últimos 4). Si un valor no tiene el formato esperado, la máscara lo oculta entero. Los valores completos nunca van a los logs (pino los redacta) ni a la auditoría (la lista de campos permitidos no los incluye).
 
 Rutas públicas (sin sesión): `POST /api/auth/login`, `refresh`, `logout`, `forgot-password`, `reset-password`, `accept-invite` y `GET /health`. La lista de rutas públicas está en `test/route-guards.test.ts`: agregar una es una decisión explícita.
 
