@@ -77,3 +77,48 @@ export async function createTestEmployee(
     },
   });
 }
+
+let clientCounter = 0;
+
+/** Creates a client directly in the database (unscoped: test setup only). */
+export async function createTestClient(
+  db: PrismaClient,
+  options: { organizationId: string; name?: string; active?: boolean },
+) {
+  const n = ++clientCounter;
+  return db.client.create({
+    data: {
+      organizationId: options.organizationId,
+      name: options.name ?? `Cliente ${n}`,
+      taxId: nextTaxId(),
+      active: options.active ?? true,
+    },
+  });
+}
+
+let documentTypeCounter = 0;
+
+/** Creates a document type directly in the database (unscoped: test setup only). */
+export async function createTestDocumentType(
+  db: PrismaClient,
+  options: {
+    organizationId: string;
+    name?: string;
+    scope?: 'EMPLOYEE' | 'COMPANY';
+    active?: boolean;
+    isMedical?: boolean;
+    mandatoryForAll?: boolean;
+  },
+) {
+  const n = ++documentTypeCounter;
+  return db.documentType.create({
+    data: {
+      organizationId: options.organizationId,
+      name: options.name ?? `Tipo ${n}`,
+      scope: options.scope ?? 'EMPLOYEE',
+      active: options.active ?? true,
+      isMedical: options.isMedical ?? false,
+      mandatoryForAll: options.mandatoryForAll ?? false,
+    },
+  });
+}

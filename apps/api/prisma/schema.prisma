@@ -27,6 +27,12 @@ enum Role {
   VIEWER
 }
 
+/// Who a document belongs to: one person, or the contractor company itself.
+enum DocumentScope {
+  EMPLOYEE
+  COMPANY
+}
+
 enum UserTokenType {
   INVITE
   PASSWORD_RESET
@@ -48,6 +54,7 @@ model Organization {
   auditLogs     AuditLog[]
   clients       Client[]
   employees     Employee[]
+  documentTypes DocumentType[]
 }
 
 /// Users are never deleted, only deactivated (isActive = false).
@@ -129,6 +136,35 @@ model Employee {
   @@unique([organizationId, fileNumber])
   @@unique([organizationId, cuil])
   @@index([organizationId, supervisorId])
+}
+
+/// A kind of document the organization asks for (ART, apto médico, curso de altura...).
+/// Never deleted, only deactivated. `scope` and `isMedical` never change after creation (the API
+/// has no way to edit them) because the documents of phase 2 will reference the type.
+model DocumentType {
+  id                  String        @id @default(uuid()) @db.Uuid
+  organizationId      String        @db.Uuid
+  /// Unique per organization with the EXACT spelling at the database; the service also refuses a
+  /// name that differs only in case (Prisma cannot declare a lower(name) index).
+  name                String
+  scope               DocumentScope
+  /// NULL: no fixed validity, the expiry is entered when the document is uploaded.
+  defaultValidityDays Int?
+  requiresReview      Boolean       @default(true)
+  /// "General mandatory documents": every employee needs it regardless of the client.
+  mandatoryForAll     Boolean       @default(false)
+  /// Medical types accept no file, only result and dates (docs/reglas-de-negocio.md, supuesto 12).
+  /// Only valid with scope EMPLOYEE (checked by the service).
+  isMedical           Boolean       @default(false)
+  active              Boolean       @default(true)
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+
+  /// Target of the composite foreign keys of org-owned child tables (ADR-005).
+  @@unique([id, organizationId])
+  @@unique([organizationId, name])
 }
 
 /// Failed-login counter and lock, keyed by HMAC-SHA256(LOGIN_THROTTLE_SECRET, normalized email) so

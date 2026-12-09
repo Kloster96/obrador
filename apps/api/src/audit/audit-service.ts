@@ -33,6 +33,10 @@ export const AUDIT_ACTIONS = [
   'EMPLOYEE_UPDATED',
   'EMPLOYEE_DEACTIVATED',
   'EMPLOYEE_ACTIVATED',
+  'DOCUMENT_TYPE_CREATED',
+  'DOCUMENT_TYPE_UPDATED',
+  'DOCUMENT_TYPE_DEACTIVATED',
+  'DOCUMENT_TYPE_ACTIVATED',
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
@@ -63,6 +67,12 @@ const ALLOWED_FIELDS = new Set([
   'position',
   'hireDate',
   'supervisorId',
+  // Document types (business configuration)
+  'scope',
+  'defaultValidityDays',
+  'requiresReview',
+  'mandatoryForAll',
+  'isMedical',
 ]);
 
 const MAX_STRING_LENGTH = 255;

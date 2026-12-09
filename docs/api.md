@@ -35,30 +35,32 @@ Flujo típico: `login` → usar el access token → cuando vence (`401 UNAUTHENT
 
 ## Códigos de error comunes
 
-| HTTP | `code`                       | Cuándo                                                                                                                                                                  |
-| ---- | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 400  | `VALIDATION_ERROR`           | Body, params o query inválidos, o campos de más (los esquemas son estrictos). También contraseña que no cumple la política (`details.path = password` o `newPassword`). |
-| 400  | `INVALID_JSON`               | El body no es JSON válido.                                                                                                                                              |
-| 400  | `BAD_REQUEST`                | Otro error del cliente al leer el body (petición abortada, `Content-Length` inválido). Mensaje fijo, sin detalles internos.                                             |
-| 400  | `INVALID_CREDENTIALS`        | En `change-password`: la contraseña actual es incorrecta (400 y no 401, para que el cliente no crea que la sesión venció).                                              |
-| 400  | `INVALID_OR_EXPIRED_TOKEN`   | Enlace de invitación o recuperación inexistente, vencido, ya usado o reemplazado. Un solo mensaje para todos los casos.                                                 |
-| 401  | `UNAUTHENTICATED`            | Falta el access token, es inválido, venció, o el usuario está desactivado.                                                                                              |
-| 401  | `INVALID_CREDENTIALS`        | En `login`: email o contraseña incorrectos. **Idéntico** para email inexistente, contraseña mal, usuario inactivo o sin activar.                                        |
-| 401  | `INVALID_TOKEN`              | Refresh token ausente, vencido, ya rotado, revocado o por inactividad. La cookie se limpia.                                                                             |
-| 403  | `FORBIDDEN`                  | El rol no tiene el permiso (ver la matriz en [seguridad.md](seguridad.md#matriz-de-permisos)).                                                                          |
-| 403  | `CSRF_REJECTED`              | Falta `X-Requested-With: obrador` en refresh o logout.                                                                                                                  |
-| 404  | `NOT_FOUND`                  | La ruta no existe, o el recurso no existe **o es de otra organización** (no se distingue).                                                                              |
-| 409  | `CLIENT_TAX_ID_TAKEN`        | Ya existe un cliente con ese CUIT en la organización.                                                                                                                   |
-| 409  | `EMPLOYEE_FILE_NUMBER_TAKEN` | Ya existe un empleado con ese legajo en la organización.                                                                                                                |
-| 409  | `EMPLOYEE_CUIL_TAKEN`        | Ya existe un empleado con ese CUIL en la organización.                                                                                                                  |
-| 409  | `CONFLICT`                   | Email ya usado, regla "siempre un ADMIN activo", o estado que no admite la acción.                                                                                      |
-| 413  | `PAYLOAD_TOO_LARGE`          | Body de más de 1 MB.                                                                                                                                                    |
-| 415  | `UNSUPPORTED_MEDIA_TYPE`     | Charset distinto de UTF-8 (`charset=latin1`) o `Content-Encoding` no soportado. Se envía JSON en UTF-8.                                                                 |
-| 422  | `INVALID_SUPERVISOR`         | El supervisor asignado no existe en la organización, está desactivado o no tiene rol `SUPERVISOR`.                                                                      |
-| 423  | `ACCOUNT_LOCKED`             | Login con la cuenta bloqueada: 5 fallos seguidos, 15 min. Misma respuesta para emails inexistentes.                                                                     |
-| 429  | `RATE_LIMITED`               | Se superó el límite del endpoint (ver [seguridad.md](seguridad.md#rate-limiting)).                                                                                      |
-| 500  | `INTERNAL_ERROR`             | Error inesperado (genérico).                                                                                                                                            |
-| 503  | `REQUEST_TIMEOUT`            | El request tardó más del tiempo máximo (`REQUEST_TIMEOUT_MS`).                                                                                                          |
+| HTTP | `code`                                          | Cuándo                                                                                                                                                                  |
+| ---- | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 400  | `VALIDATION_ERROR`                              | Body, params o query inválidos, o campos de más (los esquemas son estrictos). También contraseña que no cumple la política (`details.path = password` o `newPassword`). |
+| 400  | `INVALID_JSON`                                  | El body no es JSON válido.                                                                                                                                              |
+| 400  | `BAD_REQUEST`                                   | Otro error del cliente al leer el body (petición abortada, `Content-Length` inválido). Mensaje fijo, sin detalles internos.                                             |
+| 400  | `INVALID_CREDENTIALS`                           | En `change-password`: la contraseña actual es incorrecta (400 y no 401, para que el cliente no crea que la sesión venció).                                              |
+| 400  | `INVALID_OR_EXPIRED_TOKEN`                      | Enlace de invitación o recuperación inexistente, vencido, ya usado o reemplazado. Un solo mensaje para todos los casos.                                                 |
+| 401  | `UNAUTHENTICATED`                               | Falta el access token, es inválido, venció, o el usuario está desactivado.                                                                                              |
+| 401  | `INVALID_CREDENTIALS`                           | En `login`: email o contraseña incorrectos. **Idéntico** para email inexistente, contraseña mal, usuario inactivo o sin activar.                                        |
+| 401  | `INVALID_TOKEN`                                 | Refresh token ausente, vencido, ya rotado, revocado o por inactividad. La cookie se limpia.                                                                             |
+| 403  | `FORBIDDEN`                                     | El rol no tiene el permiso (ver la matriz en [seguridad.md](seguridad.md#matriz-de-permisos)).                                                                          |
+| 403  | `CSRF_REJECTED`                                 | Falta `X-Requested-With: obrador` en refresh o logout.                                                                                                                  |
+| 404  | `NOT_FOUND`                                     | La ruta no existe, o el recurso no existe **o es de otra organización** (no se distingue).                                                                              |
+| 409  | `CLIENT_TAX_ID_TAKEN`                           | Ya existe un cliente con ese CUIT en la organización.                                                                                                                   |
+| 409  | `EMPLOYEE_FILE_NUMBER_TAKEN`                    | Ya existe un empleado con ese legajo en la organización.                                                                                                                |
+| 409  | `EMPLOYEE_CUIL_TAKEN`                           | Ya existe un empleado con ese CUIL en la organización.                                                                                                                  |
+| 409  | `DOCUMENT_TYPE_NAME_TAKEN`                      | Ya existe un tipo de documento con ese nombre en la organización (sin distinguir mayúsculas).                                                                           |
+| 409  | `CONFLICT`                                      | Email ya usado, regla "siempre un ADMIN activo", o estado que no admite la acción.                                                                                      |
+| 413  | `PAYLOAD_TOO_LARGE`                             | Body de más de 1 MB.                                                                                                                                                    |
+| 415  | `UNSUPPORTED_MEDIA_TYPE`                        | Charset distinto de UTF-8 (`charset=latin1`) o `Content-Encoding` no soportado. Se envía JSON en UTF-8.                                                                 |
+| 422  | `INVALID_SUPERVISOR`                            | El supervisor asignado no existe en la organización, está desactivado o no tiene rol `SUPERVISOR`.                                                                      |
+| 422  | `DOCUMENT_TYPE_MEDICAL_REQUIRES_EMPLOYEE_SCOPE` | `isMedical: true` con alcance `COMPANY`: un tipo médico es siempre de empleado.                                                                                         |
+| 423  | `ACCOUNT_LOCKED`                                | Login con la cuenta bloqueada: 5 fallos seguidos, 15 min. Misma respuesta para emails inexistentes.                                                                     |
+| 429  | `RATE_LIMITED`                                  | Se superó el límite del endpoint (ver [seguridad.md](seguridad.md#rate-limiting)).                                                                                      |
+| 500  | `INTERNAL_ERROR`                                | Error inesperado (genérico).                                                                                                                                            |
+| 503  | `REQUEST_TIMEOUT`                               | El request tardó más del tiempo máximo (`REQUEST_TIMEOUT_MS`).                                                                                                          |
 
 ## Paginación
 
@@ -77,36 +79,42 @@ Leyenda de permiso: **pública** = sin sesión (protegida por token de un solo u
 
 ### Resumen
 
-| Método y ruta                         | Permiso                 | Éxito |
-| ------------------------------------- | ----------------------- | ----- |
-| `GET /health`                         | pública                 | 200   |
-| `POST /api/auth/login`                | pública                 | 200   |
-| `POST /api/auth/refresh`              | pública (cookie + CSRF) | 200   |
-| `POST /api/auth/logout`               | pública (cookie + CSRF) | 204   |
-| `POST /api/auth/forgot-password`      | pública                 | 200   |
-| `POST /api/auth/reset-password`       | pública (token)         | 204   |
-| `POST /api/auth/accept-invite`        | pública (token)         | 204   |
-| `POST /api/auth/change-password`      | `auth.change-password`  | 204   |
-| `GET /api/auth/me`                    | `auth.me`               | 200   |
-| `GET /api/sessions`                   | `sessions.read-own`     | 200   |
-| `DELETE /api/sessions/:id`            | `sessions.revoke-own`   | 204   |
-| `POST /api/users`                     | `users.create`          | 201   |
-| `GET /api/users`                      | `users.read`            | 200   |
-| `GET /api/users/:id`                  | `users.read`            | 200   |
-| `PATCH /api/users/:id`                | `users.update`          | 200   |
-| `POST /api/users/:id/deactivate`      | `users.deactivate`      | 200   |
-| `POST /api/users/:id/activate`        | `users.deactivate`      | 200   |
-| `POST /api/users/:id/recovery-link`   | `users.recovery-link`   | 200   |
-| `POST /api/users/:id/revoke-sessions` | `users.revoke-sessions` | 200   |
-| `POST /api/users/:id/unlock`          | `users.unlock`          | 204   |
-| `POST /api/clients`                   | `clients.create`        | 201   |
-| `GET /api/clients`                    | `clients.read`          | 200   |
-| `POST /api/employees`                 | `employees.create`      | 201   |
-| `GET /api/employees`                  | `employees.read`        | 200   |
-| `GET /api/employees/:id`              | `employees.read`        | 200   |
-| `PATCH /api/employees/:id`            | `employees.update`      | 200   |
-| `POST /api/employees/:id/deactivate`  | `employees.deactivate`  | 200   |
-| `POST /api/employees/:id/activate`    | `employees.deactivate`  | 200   |
+| Método y ruta                             | Permiso                     | Éxito |
+| ----------------------------------------- | --------------------------- | ----- |
+| `GET /health`                             | pública                     | 200   |
+| `POST /api/auth/login`                    | pública                     | 200   |
+| `POST /api/auth/refresh`                  | pública (cookie + CSRF)     | 200   |
+| `POST /api/auth/logout`                   | pública (cookie + CSRF)     | 204   |
+| `POST /api/auth/forgot-password`          | pública                     | 200   |
+| `POST /api/auth/reset-password`           | pública (token)             | 204   |
+| `POST /api/auth/accept-invite`            | pública (token)             | 204   |
+| `POST /api/auth/change-password`          | `auth.change-password`      | 204   |
+| `GET /api/auth/me`                        | `auth.me`                   | 200   |
+| `GET /api/sessions`                       | `sessions.read-own`         | 200   |
+| `DELETE /api/sessions/:id`                | `sessions.revoke-own`       | 204   |
+| `POST /api/users`                         | `users.create`              | 201   |
+| `GET /api/users`                          | `users.read`                | 200   |
+| `GET /api/users/:id`                      | `users.read`                | 200   |
+| `PATCH /api/users/:id`                    | `users.update`              | 200   |
+| `POST /api/users/:id/deactivate`          | `users.deactivate`          | 200   |
+| `POST /api/users/:id/activate`            | `users.deactivate`          | 200   |
+| `POST /api/users/:id/recovery-link`       | `users.recovery-link`       | 200   |
+| `POST /api/users/:id/revoke-sessions`     | `users.revoke-sessions`     | 200   |
+| `POST /api/users/:id/unlock`              | `users.unlock`              | 204   |
+| `POST /api/clients`                       | `clients.create`            | 201   |
+| `GET /api/clients`                        | `clients.read`              | 200   |
+| `POST /api/employees`                     | `employees.create`          | 201   |
+| `GET /api/employees`                      | `employees.read`            | 200   |
+| `GET /api/employees/:id`                  | `employees.read`            | 200   |
+| `PATCH /api/employees/:id`                | `employees.update`          | 200   |
+| `POST /api/employees/:id/deactivate`      | `employees.deactivate`      | 200   |
+| `POST /api/employees/:id/activate`        | `employees.deactivate`      | 200   |
+| `POST /api/document-types`                | `document-types.create`     | 201   |
+| `GET /api/document-types`                 | `document-types.read`       | 200   |
+| `GET /api/document-types/:id`             | `document-types.read`       | 200   |
+| `PATCH /api/document-types/:id`           | `document-types.update`     | 200   |
+| `POST /api/document-types/:id/deactivate` | `document-types.deactivate` | 200   |
+| `POST /api/document-types/:id/activate`   | `document-types.deactivate` | 200   |
 
 Todas las rutas autenticadas pueden dar además `401 UNAUTHENTICATED` y `403 FORBIDDEN`; no se repiten abajo.
 
@@ -381,6 +389,55 @@ Body con al menos uno de: `fileNumber`, `firstName`, `lastName`, `dni`, `cuil`, 
 
 Sin body. Los empleados no se borran: se desactivan. `200` → `{ "employee": EmployeeDto }`. Son idempotentes (si ya estaba en ese estado devuelven el empleado sin cambios y sin auditar de nuevo). Error: `404`.
 
+### Tipos de documento
+
+El catálogo de documentos que pide la organización (ART, seguro de vida, apto médico, curso de trabajo en altura…). Todo está acotado a la organización: un tipo de otra organización es `404`. Los tipos no se borran: se desactivan.
+
+El objeto tipo de documento (`DocumentTypeDto`):
+
+```json
+{
+  "id": "…",
+  "name": "ART vigente",
+  "scope": "EMPLOYEE",
+  "defaultValidityDays": 365,
+  "requiresReview": true,
+  "mandatoryForAll": false,
+  "isMedical": false,
+  "active": true,
+  "createdAt": "2026-12-09T12:00:00.000Z"
+}
+```
+
+#### `POST /api/document-types`
+
+| Campo                 | Tipo             | Notas                                                                                                                                          |
+| --------------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`                | string           | 2 a 100; único en la organización **sin distinguir mayúsculas** (`ART` y `art` son el mismo)                                                   |
+| `scope`               | string           | `EMPLOYEE` (documento de una persona) o `COMPANY` (de la empresa contratista)                                                                  |
+| `defaultValidityDays` | entero, opcional | de 1 a 3650. Sin valor, el tipo no tiene vigencia fija y el vencimiento se carga al subir cada documento                                       |
+| `requiresReview`      | boolean          | por defecto `true`: los documentos de este tipo pasan por revisión                                                                             |
+| `mandatoryForAll`     | boolean          | por defecto `false`: `true` = documento general obligatorio, lo necesita todo empleado sin importar el cliente                                 |
+| `isMedical`           | boolean          | por defecto `false`: tipo médico (no acepta archivo, solo resultado y fechas; se aplica en la carga de documentos). Solo con `scope: EMPLOYEE` |
+
+Cualquier otro campo (`organizationId`, `active`, `id`…) da `400`. `201` → `{ "documentType": DocumentTypeDto }` (nace activo). Errores: `400 VALIDATION_ERROR`, `409 DOCUMENT_TYPE_NAME_TAKEN`, `422 DOCUMENT_TYPE_MEDICAL_REQUIRES_EMPLOYEE_SCOPE`.
+
+#### `GET /api/document-types`
+
+Query: `page`, `limit` (ver [paginación](#paginación)), `scope` (`EMPLOYEE` o `COMPANY`) y `active` (`true` o `false`). `200` → `{ "data": [DocumentTypeDto], "meta": { … } }`, ordenado por nombre.
+
+#### `GET /api/document-types/:id`
+
+`200` → `{ "documentType": DocumentTypeDto }`. `404 NOT_FOUND` si no existe o es de otra organización.
+
+#### `PATCH /api/document-types/:id`
+
+Body con al menos uno de: `name`, `defaultValidityDays` (con `null` se quita la vigencia fija), `requiresReview`, `mandatoryForAll`. **No** acepta `scope`, `isMedical`, `active` ni `organizationId` (`400`): el alcance y el carácter médico no cambian después de crear el tipo porque los documentos van a referenciarlo, y el estado cambia solo con `deactivate` y `activate`. `200` → `{ "documentType": DocumentTypeDto }`. Errores: `400`, `404`, `409 DOCUMENT_TYPE_NAME_TAKEN`.
+
+#### `POST /api/document-types/:id/deactivate` y `POST /api/document-types/:id/activate`
+
+Sin body. `200` → `{ "documentType": DocumentTypeDto }`. Idempotentes (si ya estaba en ese estado no se audita de nuevo). Error: `404`.
+
 ## Auditoría de estos endpoints
 
-Cada acción relevante deja una fila en `AuditLog` con actor, IP y user agent: login (éxito, fallo, bloqueo, desbloqueo), refresh (reuso detectado, uso de gracia), logout, cambio y recuperación de contraseña, alta (y alta rechazada por email ya registrado), edición, cambio de rol, baja y alta de usuarios, invitación aceptada, sesiones revocadas alta de clientes (`CLIENT_CREATED`, con nombre y CUIT del cliente) y alta, edición, baja y reactivación de empleados (`EMPLOYEE_CREATED`, `EMPLOYEE_UPDATED`, `EMPLOYEE_DEACTIVATED`, `EMPLOYEE_ACTIVATED`). En las filas de empleados **nunca** figuran el DNI ni el CUIL: si cambian, la edición queda registrada con `reason: identity_document_changed` y sin los valores. Los campos guardados pasan por una allowlist: nunca hashes ni tokens.
+Cada acción relevante deja una fila en `AuditLog` con actor, IP y user agent: login (éxito, fallo, bloqueo, desbloqueo), refresh (reuso detectado, uso de gracia), logout, cambio y recuperación de contraseña, alta (y alta rechazada por email ya registrado), edición, cambio de rol, baja y alta de usuarios, invitación aceptada, sesiones revocadas alta de clientes (`CLIENT_CREATED`, con nombre y CUIT del cliente) alta, edición, baja y reactivación de tipos de documento (`DOCUMENT_TYPE_CREATED`, `DOCUMENT_TYPE_UPDATED`, `DOCUMENT_TYPE_DEACTIVATED`, `DOCUMENT_TYPE_ACTIVATED`; la edición guarda solo los campos que cambiaron) y alta, edición, baja y reactivación de empleados (`EMPLOYEE_CREATED`, `EMPLOYEE_UPDATED`, `EMPLOYEE_DEACTIVATED`, `EMPLOYEE_ACTIVATED`). En las filas de empleados **nunca** figuran el DNI ni el CUIL: si cambian, la edición queda registrada con `reason: identity_document_changed` y sin los valores. Los campos guardados pasan por una allowlist: nunca hashes ni tokens.
