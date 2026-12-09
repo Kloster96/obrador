@@ -97,11 +97,20 @@ describe('refresh token cleanup', () => {
     const user = await createTestUser(db, { label: 'ana' });
     for (let i = 0; i < 5; i += 1) await token(user, `old-${i}`, { expiresIn: -2 * DAY });
     await token(user, 'live', { expiresIn: 20 * DAY });
-    const cleanup = createRefreshTokenCleanup({ prisma: db, now: () => T0, batchSize: 2 });
+    // The real client behind a counting wrapper: the run must not query once more after the
+    // partial batch (a 4th, empty select would mean the early return is gone).
+    const findMany = vi.fn((args: Parameters<typeof db.refreshToken.findMany>[0]) =>
+      db.refreshToken.findMany(args),
+    );
+    const prisma = {
+      refreshToken: { findMany, deleteMany: db.refreshToken.deleteMany.bind(db.refreshToken) },
+    } as unknown as PrismaClient;
+    const cleanup = createRefreshTokenCleanup({ prisma, now: () => T0, batchSize: 2 });
 
     await cleanup.runIfDue(); // batches of 2, 2 and 1: the partial one ends the run
 
     expect(await db.refreshToken.count()).toBe(1);
+    expect(findMany).toHaveBeenCalledTimes(3);
   });
 
   it('stops after MAX_BATCHES_PER_RUN full batches; the rest drains in the next runs', async () => {
