@@ -34,6 +34,7 @@
     - (b) Que el **cliente** no descarte el estado viejo hasta confirmar la respuesta nueva y trate un refresh fallido como "reintentar con la misma cookie". Ayuda poco si el navegador ya aplicó el `Set-Cookie` o si el que se perdió fue el reintento, y depende de cómo se construya el frontend.
     - (c) **Aceptar el re-login forzado** con un mensaje claro (y distinguir en la auditoría este caso de un reuso real, si se puede). Es lo más simple, pero repite el problema cada vez que se corte la señal.
 - [ ] El frontend tiene que refrescar el token **de a uno por vez entre pestañas** (por ejemplo con la Web Locks API, o con BroadcastChannel y elección de líder) y no disparar llamadas de refresh en paralelo. La gracia de 30 s del backend (`REFRESH_GRACE_SECONDS`) es una red de seguridad, no el diseño.
+- [ ] **Fecha de inicio de la sesión en la UI.** `GET /api/sessions` calcula `createdAt` como el mínimo de la familia, y la purga de refresh tokens borra las filas rotadas viejas, así que para sesiones de más de unos 30 días la fecha mostrada queda cerca de "hace 30 días" (detalle en [seguridad.md](seguridad.md#política-de-retención-supuesto-a-validar)). No es un problema de seguridad. Revisarlo cuando la UI muestre el inicio de la sesión. Opciones: (a) guardar el inicio de la sesión en la familia o en el token más nuevo, (b) conservar siempre la primera fila de cada familia en la purga, (c) mostrar "activa hace más de 30 días".
 
 ## Fase 8
 
