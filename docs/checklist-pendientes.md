@@ -44,6 +44,21 @@ Hallazgos de la última ronda de los dos jueces sobre `4770f4c..HEAD`. Ninguno e
 - [ ] **Migraciones de claves de organización sobre tablas grandes** (los dos jueces, sugerencia). `ADD CONSTRAINT ... FOREIGN KEY` valida todas las filas con un lock que bloquea las escrituras de la tabla (y del login y el refresh, si es `RefreshToken`) mientras dura. Con tablas grandes: agregar la clave con `NOT VALID` y correr `VALIDATE CONSTRAINT` en una migración aparte, que no bloquea las escrituras. Hoy las tablas son chicas y no hace falta.
 - [ ] **Purgas concurrentes entre procesos duplican trabajo** (un juez, sugerencia). Con varios procesos, dos corridas a la vez eligen los mismos primeros N ids (sin orden), la segunda espera los locks de fila de la primera y después borra 0. No rompe nada y siempre termina gracias al tope de lotes por corrida. Opciones: `FOR UPDATE SKIP LOCKED` en la selección, o un orden distinto por proceso.
 
+Hallazgos de la revisión de los arreglos (`9baf235..HEAD`). Ninguno es CRITICAL; por eso quedan acá en vez de abrir otra ronda.
+
+- [ ] **El test de superusuario no está documentado** (los dos jueces, warning real). `refresh-grace.test.ts` fabrica la fila inconsistente con `SET LOCAL session_replication_role = replica`, que exige superusuario (o, desde PostgreSQL 15, `GRANT SET ON PARAMETER session_replication_role`). El rol del CI y el de Docker Compose lo son, pero `CLAUDE.md` y `test/support/test-db.ts` siguen diciendo que alcanza con `CREATEDB`. Arreglo: documentarlo, o saltear el test con un mensaje claro cuando `current_setting('is_superuser')` sea `off`.
+- [ ] **La mitad "sucesor" del test del token reetiquetado no prueba nada** (un juez, warning real). El bucle presenta primero `first`, cuya gracia falla y revoca toda la familia; cuando llega `successor` ya está revocado y se rechaza antes de buscar al usuario. Un cambio que buscara al usuario sin aislar solo en el camino normal pasaría verde. Arreglo: dos tests separados (el sucesor solo y `first` solo, cada uno con su sesión fabricada) y afirmar que el caso del sucesor no registra `AUTH_REFRESH_REUSE_DETECTED`.
+- [ ] **La purga real sigue corriendo en `session-serialization.test.ts`** (los dos jueces, warning teórico). Construye `createAuthService` sin `cleanup` y hace `refresh`, así que dispara la purga sin esperarla. Arreglo: inyectar la purga sin efecto, o un helper `testAuthServiceDeps()` para todo test que arme el servicio a mano.
+- [ ] **Perder la conexión del candado de los tests solo se loguea** (los dos jueces, warning teórico). La corrida sigue sin el candado y otra corrida podría truncar las tablas debajo. Arreglo: marcar un flag que el teardown convierta en falla, o documentar que se acepta.
+- [ ] **El test del schema marca como muchos-a-muchos una relación uno-a-muchos consigo mismo** (un juez, warning teórico, falla del lado seguro). En un árbol (`parent` / `children` del mismo modelo), la búsqueda del lado opuesto encuentra al propio campo. Arreglo: agregar `f !== field` al predicado y un test del caso árbol.
+- [ ] **El test del candado termina backends de todo el cluster** (un juez, warning teórico). `db.test.ts` filtra `pg_locks` solo por `objid`. Arreglo: filtrar también por la base actual y excluir `pg_backend_pid()`.
+- [ ] Sugerencias menores (un juez cada una):
+  - Si `release()` falla dentro del `catch` de `prepareTestDatabase`, tapa el error de la migración.
+  - El test "no corre la purga real por defecto" depende de una espera fija de 50 ms.
+  - El test del schema asume la `}` de cierre en la columna 0 y no lee bloques `view` ni `type`.
+  - `findStaleExceptions` acepta como válidos campos del lado lista, que nunca suprimen nada.
+  - El comentario de `composite-foreign-keys.test.ts` dice que la FK del creador no se puede aislar con un test de comportamiento, pero el tercer test sí la aísla.
+
 ## Fase 4
 
 - [ ] **PRIORIDAD ALTA: el supervisor con mala señal (respuesta de refresh perdida).**
