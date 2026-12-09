@@ -4,6 +4,8 @@ import { createLastAdminGuard } from './accounts/last-admin-guard.js';
 import { createAccountService } from './accounts/account-service.js';
 import { createAccountRouter } from './accounts/routes.js';
 import type { Mailer } from './mail/mailer.js';
+import { createClientService } from './clients/client-service.js';
+import { createClientsRouter } from './clients/routes.js';
 import { createSessionService } from './users/session-service.js';
 import { createUserAdminService } from './users/user-admin-service.js';
 import { createUsersRouter } from './users/routes.js';
@@ -89,6 +91,7 @@ export function createApiModule({
     logger,
   });
   const sessions = createSessionService({ audit, logger });
+  const clients = createClientService({ audit, logger });
 
   return {
     requireAuth,
@@ -97,6 +100,7 @@ export function createApiModule({
       app.use(createAuthRouter({ service: authService, requireAuth, config }));
       app.use(createAccountRouter(accountService, config));
       app.use(createUsersRouter({ users: userAdmin, sessions, requireAuth, config }));
+      app.use(createClientsRouter({ clients, requireAuth }));
     },
   };
 }

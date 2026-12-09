@@ -113,6 +113,8 @@ describe('route enumeration', () => {
         'POST /api/users/:id/recovery-link',
         'POST /api/users/:id/revoke-sessions',
         'POST /api/users/:id/unlock',
+        'POST /api/clients',
+        'GET /api/clients',
       ]),
     );
   });

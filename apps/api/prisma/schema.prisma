@@ -46,6 +46,7 @@ model Organization {
   refreshTokens RefreshToken[]
   userTokens    UserToken[]
   auditLogs     AuditLog[]
+  clients       Client[]
 }
 
 /// Users are never deleted, only deactivated (isActive = false).
@@ -72,6 +73,26 @@ model User {
   /// Target of the composite foreign keys of org-owned child tables (ADR-005).
   @@unique([id, organizationId])
   @@index([organizationId])
+}
+
+/// A company the contractor works for. Created by an ADMIN; full edit arrives in phase 3.
+model Client {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  name           String
+  /// CUIT in the same canonical form as Organization.taxId (normalizeCuit in @obrador/shared).
+  /// Unique per organization: two organizations may serve the same client.
+  taxId          String
+  /// Clients are never deleted, only deactivated.
+  active         Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+
+  /// Target of the composite foreign keys of org-owned child tables (ADR-005).
+  @@unique([id, organizationId])
+  @@unique([organizationId, taxId])
 }
 
 /// Failed-login counter and lock, keyed by HMAC-SHA256(LOGIN_THROTTLE_SECRET, normalized email) so

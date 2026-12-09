@@ -28,6 +28,7 @@ export const AUDIT_ACTIONS = [
   'AUTH_PASSWORD_RESET_REQUESTED',
   'AUTH_PASSWORD_RESET_COMPLETED',
   'AUTH_SESSIONS_REVOKED',
+  'CLIENT_CREATED',
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
@@ -48,6 +49,10 @@ const ALLOWED_FIELDS = new Set([
   'reason',
   'sessionsRevoked',
   'userAgent',
+  // Clients (a company: its name and CUIT are business data, not personal data)
+  'name',
+  'taxId',
+  'active',
 ]);
 
 const MAX_STRING_LENGTH = 255;

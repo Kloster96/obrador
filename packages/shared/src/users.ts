@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { paginationQuerySchema, type PageMeta } from './pagination.js';
+import { booleanQuery, paginationQuerySchema, type PageMeta } from './pagination.js';
 import type { Role } from './roles.js';
 
 /** Emails are compared lowercase everywhere. */
@@ -27,8 +27,6 @@ export const updateUserBodySchema = z
   })
   .strict()
   .refine((body) => Object.keys(body).length > 0, 'at least one field is required');
-
-const booleanQuery = z.enum(['true', 'false']).transform((value) => value === 'true');
 
 export const listUsersQuerySchema = paginationQuerySchema
   .extend({

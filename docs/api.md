@@ -48,6 +48,7 @@ Flujo típico: `login` → usar el access token → cuando vence (`401 UNAUTHENT
 | 403  | `FORBIDDEN`                | El rol no tiene el permiso (ver la matriz en [seguridad.md](seguridad.md#matriz-de-permisos)).                                                                          |
 | 403  | `CSRF_REJECTED`            | Falta `X-Requested-With: obrador` en refresh o logout.                                                                                                                  |
 | 404  | `NOT_FOUND`                | La ruta no existe, o el recurso no existe **o es de otra organización** (no se distingue).                                                                              |
+| 409  | `CLIENT_TAX_ID_TAKEN`      | Ya existe un cliente con ese CUIT en la organización.                                                                                                                   |
 | 409  | `CONFLICT`                 | Email ya usado, regla "siempre un ADMIN activo", o estado que no admite la acción.                                                                                      |
 | 413  | `PAYLOAD_TOO_LARGE`        | Body de más de 1 MB.                                                                                                                                                    |
 | 415  | `UNSUPPORTED_MEDIA_TYPE`   | Charset distinto de UTF-8 (`charset=latin1`) o `Content-Encoding` no soportado. Se envía JSON en UTF-8.                                                                 |
@@ -95,6 +96,8 @@ Leyenda de permiso: **pública** = sin sesión (protegida por token de un solo u
 | `POST /api/users/:id/recovery-link`   | `users.recovery-link`   | 200   |
 | `POST /api/users/:id/revoke-sessions` | `users.revoke-sessions` | 200   |
 | `POST /api/users/:id/unlock`          | `users.unlock`          | 204   |
+| `POST /api/clients`                   | `clients.create`        | 201   |
+| `GET /api/clients`                    | `clients.read`          | 200   |
 
 Todas las rutas autenticadas pueden dar además `401 UNAUTHENTICATED` y `403 FORBIDDEN`; no se repiten abajo.
 
@@ -279,6 +282,35 @@ Sin body. `200` → `{ "revoked": 2 }`: cantidad de sesiones que **estaban vivas
 
 Sin body. `204`. Limpia el bloqueo de login del email del usuario. Error: `404`.
 
+### Clientes
+
+Las empresas para las que trabaja el contratista. En la Fase 2 solo se crean y se listan; la edición completa llega en la Fase 3. Todo está acotado a la organización: el mismo CUIT puede existir como cliente en dos organizaciones, pero no dos veces en la misma.
+
+El objeto cliente (`ClientDto`):
+
+```json
+{
+  "id": "…",
+  "name": "Planta Norte S.A.",
+  "taxId": "30-11111111-0",
+  "active": true,
+  "createdAt": "2026-12-09T12:00:00.000Z"
+}
+```
+
+#### `POST /api/clients`
+
+| Campo   | Tipo   | Notas                                                                            |
+| ------- | ------ | -------------------------------------------------------------------------------- |
+| `name`  | string | 2 a 200 caracteres (se recortan los espacios)                                    |
+| `taxId` | string | CUIT, con o sin guiones (`30-11111111-0` o `30111111110`); se guarda con guiones |
+
+Cualquier otro campo (`organizationId`, `active`, `id`…) da `400`. `201` → `{ "client": ClientDto }`. Errores: `400 VALIDATION_ERROR`, `409 CLIENT_TAX_ID_TAKEN` (mismo CUIT en la organización, en cualquier grafía).
+
+#### `GET /api/clients`
+
+Query: `page`, `limit` (ver [paginación](#paginación)), `active` (`true` o `false`). `200` → `{ "data": [ClientDto], "meta": { … } }`, ordenado por fecha de creación descendente.
+
 ## Auditoría de estos endpoints
 
-Cada acción relevante deja una fila en `AuditLog` con actor, IP y user agent: login (éxito, fallo, bloqueo, desbloqueo), refresh (reuso detectado, uso de gracia), logout, cambio y recuperación de contraseña, alta (y alta rechazada por email ya registrado), edición, cambio de rol, baja y alta de usuarios, invitación aceptada y sesiones revocadas. Los campos guardados pasan por una allowlist: nunca hashes ni tokens.
+Cada acción relevante deja una fila en `AuditLog` con actor, IP y user agent: login (éxito, fallo, bloqueo, desbloqueo), refresh (reuso detectado, uso de gracia), logout, cambio y recuperación de contraseña, alta (y alta rechazada por email ya registrado), edición, cambio de rol, baja y alta de usuarios, invitación aceptada, sesiones revocadas y alta de clientes (`CLIENT_CREATED`, con nombre y CUIT del cliente). Los campos guardados pasan por una allowlist: nunca hashes ni tokens.
