@@ -1,6 +1,6 @@
 # ADR-005: Multi-tenant lógico por `organizationId` con extensión de Prisma
 
-**Estado:** aceptada · **Fase:** 1
+**Estado:** aceptada · **Fase:** 1 (claves compuestas y decisión sobre relaciones: Fase 2)
 
 ## Contexto
 
@@ -29,7 +29,24 @@ Obrador lo usan varias contratistas (organizaciones) sobre la misma instalación
 
 **Qué cubre y qué no (sin vender de más).** El filtro por organización se inyecta en la consulta del modelo que se llama; **no** se propaga a los modelos que se alcanzan por una relación (`include`, `select` de relación, filtros por relación): ahí la consulta tocaría otras tablas sin el filtro. Por eso esos casos **fallan cerrados** (error claro) en lugar de ejecutarse: se consulta cada modelo con su propia llamada, que sí queda aislada. Los campos de relación se leen del modelo de datos en tiempo de ejecución de Prisma (`kind: "object"`), no de una lista escrita a mano, así que un modelo o relación nueva queda cubierto sin tocar la extensión.
 
-**Lo que sigue sin cubrirse:** la base de datos no garantiza que una fila hija pertenezca a la misma organización que su padre (por ejemplo, que `RefreshToken.organizationId` coincida con el de su `User`): hoy lo garantiza solo el código. Las claves foráneas compuestas `(userId, organizationId)` y la revisión de la cobertura de relaciones quedan al inicio de la Fase 2 (ver [checklist](../checklist-pendientes.md#principio-de-la-fase-2-antes-de-crear-las-primeras-tablas-con-relaciones)).
+### Claves foráneas compuestas (garantía en la base)
+
+El cliente aislado protege las consultas, pero no impide que una fila hija quede apuntando a un padre de **otra** organización (un bug, un script, un `UPDATE` a mano). Por eso la **base de datos** también lo garantiza:
+
+- Cada tabla con dueño de organización que otras tablas referencian declara `@@unique([id, organizationId])` (hoy `User`).
+- Toda relación hacia una tabla con dueño de organización es una **clave foránea compuesta**: `fields: [userId, organizationId], references: [id, organizationId]`. Postgres rechaza una fila cuyo `organizationId` no coincida con el del padre. Hoy: `RefreshToken.userId`, `UserToken.userId` y `UserToken.createdById` (migración `20261209120000_composite_org_foreign_keys`).
+- Las claves a `Organization` siguen siendo simples: es la raíz y no tiene `organizationId`.
+- Las claves opcionales (`createdById`) usan el `MATCH SIMPLE` por defecto de Postgres: con el valor en `NULL` no se chequea nada, y es lo buscado. Su `onDelete` es `Restrict` y no `SetNull`, porque `SET NULL` intentaría anular también `organizationId` (obligatorio); los usuarios nunca se borran.
+- `AuditLog.actorUserId` queda **sin** clave foránea a propósito: la auditoría tiene que sobrevivir a cualquier cambio de los datos que registra.
+
+**Convención para toda tabla nueva con dueño de organización:** `@@unique([id, organizationId])` en la tabla referenciada y claves compuestas en las hijas. `test/schema-composite-relations.test.ts` lee `schema.prisma` y **falla** si una relación hacia un modelo con `organizationId` no incluye `organizationId` en `fields` y en `references`; una excepción justificada se anota en su lista `ALLOWED_EXCEPTIONS`, con un comentario, y se ve en la revisión.
+Tests de la garantía: `test/composite-foreign-keys.test.ts` (la base rechaza un `RefreshToken` o `UserToken` de la organización A apuntando a un usuario de la B) y `test/composite-fk-migration.test.ts` (la verificación previa de la migración aborta con un mensaje legible si ya hay filas inconsistentes).
+
+### Decisión: el cliente aislado sigue cerrando en falla ante relaciones
+
+Con relaciones reales en el esquema se revisó si convenía soportar `include`, `select` de relaciones o filtros por relación inyectando el filtro de organización en la relación. **Decisión: se mantiene el fail-closed y una consulta por modelo.** Es más simple de explicar y de auditar, no hay ningún caso concreto que lo justifique todavía, y las claves compuestas ya garantizan que padre e hijo comparten organización. Se revisa solo si aparece un caso concreto que justifique inyectar el filtro de forma segura en las relaciones.
+
+**Lo que sigue sin cubrirse:** una base comprometida o una consulta que salte la extensión (por ejemplo, SQL a mano) no tiene más red de seguridad que las claves compuestas y, a futuro, RLS.
 
 ### Allowlist del cliente sin aislar
 
@@ -67,6 +84,7 @@ Además, `test/unscoped-client-guard.test.ts` lista el módulo en la allowlist c
 
 - Los endpoints de negocio nuevos son seguros por defecto: usan `req.db` y no pueden mezclar organizaciones.
 - Olvidarse del aislamiento falla fuerte (error o test rojo), no en silencio.
+- Una fila hija de otra organización que su padre es imposible en la base, no solo en el código; una relación nueva sin clave compuesta hace fallar el test del esquema.
 - Hay tres lugares donde el código mira más allá de una organización (lookups previos al login, auditoría sin organización, create-admin); están en la allowlist y se revisan.
 - La excepción del último ADMIN agrega una superficie de SQL crudo, mínima y con tres condiciones vigiladas por tests.
 - Si el producto crece, RLS puede sumarse como segunda capa sin cambiar el código de negocio.
