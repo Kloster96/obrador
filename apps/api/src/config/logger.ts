@@ -19,9 +19,16 @@ const SENSITIVE_KEYS = [
   'pass',
 ];
 
+/**
+ * Personal data of employees (Ley 25.326): never logged in full. Also redacted two levels deep
+ * (`req.body.dni`, `data[0].cuil`), where employee records and request bodies end up.
+ */
+const PERSONAL_DATA_KEYS = ['dni', 'cuil'];
+
 export const REDACT_PATHS = [
   ...SENSITIVE_KEYS,
   ...SENSITIVE_KEYS.map((key) => `*.${key}`),
+  ...PERSONAL_DATA_KEYS.flatMap((key) => [key, `*.${key}`, `*.*.${key}`]),
   // Header objects of requests and responses, one and two levels deep.
   ...['req', 'res', '*.req', '*.res'].flatMap((root) =>
     ['authorization', 'cookie', 'set-cookie', 'x-refresh-token'].map(

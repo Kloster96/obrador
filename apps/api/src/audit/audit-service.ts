@@ -29,6 +29,10 @@ export const AUDIT_ACTIONS = [
   'AUTH_PASSWORD_RESET_COMPLETED',
   'AUTH_SESSIONS_REVOKED',
   'CLIENT_CREATED',
+  'EMPLOYEE_CREATED',
+  'EMPLOYEE_UPDATED',
+  'EMPLOYEE_DEACTIVATED',
+  'EMPLOYEE_ACTIVATED',
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
@@ -53,6 +57,12 @@ const ALLOWED_FIELDS = new Set([
   'name',
   'taxId',
   'active',
+  // Employees. NEVER add dni or cuil here: personal data stays out of the audit trail.
+  'fileNumber',
+  'category',
+  'position',
+  'hireDate',
+  'supervisorId',
 ]);
 
 const MAX_STRING_LENGTH = 255;

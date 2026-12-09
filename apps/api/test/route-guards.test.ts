@@ -115,6 +115,12 @@ describe('route enumeration', () => {
         'POST /api/users/:id/unlock',
         'POST /api/clients',
         'GET /api/clients',
+        'POST /api/employees',
+        'GET /api/employees',
+        'GET /api/employees/:id',
+        'PATCH /api/employees/:id',
+        'POST /api/employees/:id/deactivate',
+        'POST /api/employees/:id/activate',
       ]),
     );
   });

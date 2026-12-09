@@ -48,7 +48,8 @@ describe('createEmployeeBodySchema', () => {
     ]) {
       expect(createEmployeeBodySchema.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
     }
-    const { fileNumber: _omit, ...missing } = valid;
+    const missing: Record<string, unknown> = { ...valid };
+    delete missing.fileNumber;
     expect(createEmployeeBodySchema.safeParse(missing).success).toBe(false);
   });
 

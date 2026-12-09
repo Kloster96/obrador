@@ -70,4 +70,40 @@ describe('logger redaction', () => {
     expect(entry.res.headers['set-cookie']).toBe('[REDACTED]');
     expect(entry.body.newPassword).toBe('[REDACTED]');
   });
+
+  it('redacts DNI and CUIL at the top level and nested (employee records, request bodies)', () => {
+    const { lines, stream } = capture();
+    const logger = createLogger('info', stream);
+
+    logger.info(
+      {
+        dni: '12345678',
+        cuil: '20-12345678-6',
+        employee: { dni: '23456789', cuil: '27-23456789-1', firstName: 'Ana' },
+        req: { body: { dni: '34567890', cuil: '20-34567890-1' } },
+        data: [{ dni: '45678901', cuil: '20-45678901-2' }],
+      },
+      'employee event',
+    );
+
+    const raw = lines[0] ?? '';
+    for (const secret of [
+      '12345678',
+      '20-12345678-6',
+      '23456789',
+      '27-23456789-1',
+      '34567890',
+      '20-34567890-1',
+      '45678901',
+      '20-45678901-2',
+    ]) {
+      expect(raw).not.toContain(secret);
+    }
+    const entry = JSON.parse(raw);
+    expect(entry.dni).toBe('[REDACTED]');
+    expect(entry.employee.cuil).toBe('[REDACTED]');
+    expect(entry.employee.firstName).toBe('Ana');
+    expect(entry.req.body.dni).toBe('[REDACTED]');
+    expect(entry.data[0].cuil).toBe('[REDACTED]');
+  });
 });

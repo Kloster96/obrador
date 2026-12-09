@@ -183,3 +183,49 @@ describe('composite foreign keys in the catalog', () => {
     ]);
   });
 });
+
+describe('Employee.supervisorId', () => {
+  const employee = (data: { organizationId: string; supervisorId?: string; label: string }) =>
+    db.employee.create({
+      data: {
+        fileNumber: `L-${data.label}`,
+        firstName: 'Emp',
+        lastName: 'Tester',
+        dni: '12345678',
+        cuil: `20-12345678-${data.label}`,
+        category: 'Oficial',
+        position: 'Soldador',
+        hireDate: new Date('2026-03-15'),
+        organizationId: data.organizationId,
+        ...(data.supervisorId ? { supervisorId: data.supervisorId } : {}),
+      },
+    });
+
+  it('accepts a same-organization supervisor, and no supervisor at all', async () => {
+    const { a } = await twoOrganizations();
+    await expect(
+      employee({ organizationId: a.organizationId, supervisorId: a.userId, label: '1' }),
+    ).resolves.toMatchObject({ supervisorId: a.userId });
+    // MATCH SIMPLE: a NULL supervisorId skips the check on purpose (employee without supervisor).
+    await expect(employee({ organizationId: a.organizationId, label: '2' })).resolves.toMatchObject(
+      {
+        supervisorId: null,
+      },
+    );
+  });
+
+  it('rejects an employee of organization A whose supervisor belongs to organization B', async () => {
+    const { a, b } = await twoOrganizations();
+    await expect(
+      employee({ organizationId: a.organizationId, supervisorId: b.userId, label: '3' }),
+    ).rejects.toMatchObject(foreignKeyViolation);
+    expect(await db.employee.count()).toBe(0);
+  });
+
+  it('refuses both delete and update of the referenced user (RESTRICT)', async () => {
+    const rows = await db.$queryRaw<{ onUpdate: string; onDelete: string }[]>`
+      SELECT confupdtype::text AS "onUpdate", confdeltype::text AS "onDelete"
+      FROM pg_constraint WHERE conname = 'Employee_supervisorId_organizationId_fkey'`;
+    expect(rows).toEqual([{ onUpdate: 'r', onDelete: 'r' }]);
+  });
+});
