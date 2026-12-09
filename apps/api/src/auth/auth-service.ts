@@ -303,17 +303,11 @@ export function createAuthService(deps: AuthServiceDeps): AuthService {
       );
       // Started after the rotation committed and the lock was released, and NOT awaited: a slow
       // or failing purge must never delay or fail a refresh that already succeeded (the client
-      // would lose the response of a committed rotation). Its failure is only logged.
-      void cleanup.runIfDue().catch((error: unknown) => {
-        const { name, code } = (error ?? {}) as { name?: unknown; code?: unknown };
-        deps.logger?.warn(
-          {
-            errName: typeof name === 'string' ? name : undefined,
-            errCode: typeof code === 'string' ? code : undefined,
-          },
-          'Refresh token purge failed',
-        );
-      });
+      // would lose the response of a committed rotation). Its failure is only logged (and a broken
+      // logger cannot turn it into an unhandled rejection: reportBestEffortFailure never throws).
+      void cleanup
+        .runIfDue()
+        .catch((error: unknown) => reportBestEffortFailure(deps.logger, error));
       return result;
     },
 

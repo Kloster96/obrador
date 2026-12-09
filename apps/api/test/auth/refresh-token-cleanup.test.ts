@@ -189,8 +189,53 @@ describe('refresh token cleanup inside the refresh flow', () => {
     expect(refreshed.refreshToken).not.toBe(session.refreshToken);
 
     await purgeFailed;
-    await vi.waitFor(() => expect(logger.warn).toHaveBeenCalledTimes(1));
-    expect(JSON.stringify(logger.warn.mock.calls)).not.toContain(session.refreshToken);
+    await vi.waitFor(() => expect(logger.error).toHaveBeenCalledTimes(1));
+    expect(JSON.stringify(logger.error.mock.calls)).not.toContain(session.refreshToken);
+  });
+
+  it('a failing purge with a throwing logger leaves no unhandled rejection', async () => {
+    const user = await createTestUser(db, { label: 'ana' });
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      let failed!: () => void;
+      const purgeFailed = new Promise<void>((resolve) => (failed = resolve));
+      const logger = {
+        error: vi.fn(() => {
+          throw new Error('logger exploded');
+        }),
+        warn: vi.fn(() => {
+          throw new Error('logger exploded');
+        }),
+      };
+      const service = createAuthService({
+        prisma: db,
+        scopeFor: (organizationId) => scopedPrisma(db, organizationId),
+        audit: createAuditService(db),
+        hasher: testHasher,
+        throttle: createLoginThrottle({ prisma: db, secret: LOGIN_THROTTLE_SECRET }),
+        jwtAccessSecret: JWT_SECRET,
+        logger,
+        cleanup: {
+          runIfDue: () => {
+            const rejection = Promise.reject(new Error('purge exploded'));
+            rejection.catch(() => failed());
+            return rejection;
+          },
+        },
+      });
+      const session = await service.login(user.email, user.password, client);
+
+      const refreshed = await service.refresh(session.refreshToken, client);
+      expect(refreshed.refreshToken).toEqual(expect.any(String));
+      await purgeFailed;
+      await vi.waitFor(() => expect(logger.error).toHaveBeenCalledTimes(1)); // the logger did run
+      await new Promise((resolve) => setTimeout(resolve, 50)); // let a stray rejection surface
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
   });
 
   it('a purge that never finishes does not delay the refresh response', async () => {
