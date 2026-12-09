@@ -7,3 +7,4 @@ export * from './users.js';
 export * from './cuit.js';
 export * from './cuil.js';
 export * from './clients.js';
+export * from './employees.js';
