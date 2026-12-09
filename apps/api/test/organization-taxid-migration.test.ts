@@ -2,7 +2,12 @@ import { readFileSync } from 'node:fs';
 import pg from 'pg';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createAdmin } from '../src/scripts/create-admin.js';
-import { disconnectTestPrisma, getTestPrisma, resetDatabase } from './support/test-db.js';
+import {
+  assertTestDatabaseUrl,
+  disconnectTestPrisma,
+  getTestPrisma,
+  resetDatabase,
+} from './support/test-db.js';
 
 /**
  * Migration 20261130200000_organization_taxid_normalize_leftovers canonicalizes CUIT spellings
@@ -49,7 +54,7 @@ const taxIdOf = async (id: string): Promise<string> =>
 
 describe('migration: normalize leftover Organization.taxId spellings', () => {
   beforeEach(async () => {
-    conn = new pg.Client({ connectionString: process.env.DATABASE_URL });
+    conn = new pg.Client({ connectionString: assertTestDatabaseUrl(process.env.DATABASE_URL) });
     await conn.connect();
   });
   afterEach(async () => {
@@ -128,7 +133,9 @@ describe('create-admin after the leftover normalization', () => {
     const existing = await db.organization.create({
       data: { legalName: 'Montajes del Sur S.A.', taxId: '30-123456789' },
     });
-    const migration = new pg.Client({ connectionString: process.env.DATABASE_URL });
+    const migration = new pg.Client({
+      connectionString: assertTestDatabaseUrl(process.env.DATABASE_URL),
+    });
     await migration.connect();
     try {
       await migration.query(MIGRATION_SQL); // the real table of the test database

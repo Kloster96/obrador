@@ -1,7 +1,7 @@
-import { readFileSync } from 'node:fs';
-import { readdirSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import pg from 'pg';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { assertTestDatabaseUrl } from './support/test-db.js';
 
 /**
  * The composite-FK migration starts with a precheck that aborts, with a readable message, when
@@ -20,7 +20,7 @@ const PRECHECK = SQL.includes(PRECHECK_END) ? SQL.slice(0, SQL.indexOf(PRECHECK_
 let conn: pg.Client;
 
 beforeEach(async () => {
-  conn = new pg.Client({ connectionString: process.env.DATABASE_URL });
+  conn = new pg.Client({ connectionString: assertTestDatabaseUrl(process.env.DATABASE_URL) });
   await conn.connect();
   await conn.query(`
     CREATE TEMP TABLE "User" (id uuid PRIMARY KEY, "organizationId" uuid NOT NULL);
