@@ -52,11 +52,13 @@ Flujo típico: `login` → usar el access token → cuando vence (`401 UNAUTHENT
 | 409  | `EMPLOYEE_FILE_NUMBER_TAKEN`                    | Ya existe un empleado con ese legajo en la organización.                                                                                                                |
 | 409  | `EMPLOYEE_CUIL_TAKEN`                           | Ya existe un empleado con ese CUIL en la organización.                                                                                                                  |
 | 409  | `DOCUMENT_TYPE_NAME_TAKEN`                      | Ya existe un tipo de documento con ese nombre en la organización (sin distinguir mayúsculas).                                                                           |
+| 409  | `CLIENT_REQUIREMENT_ALREADY_EXISTS`             | El cliente ya exige ese tipo de documento.                                                                                                                              |
 | 409  | `CONFLICT`                                      | Email ya usado, regla "siempre un ADMIN activo", o estado que no admite la acción.                                                                                      |
 | 413  | `PAYLOAD_TOO_LARGE`                             | Body de más de 1 MB.                                                                                                                                                    |
 | 415  | `UNSUPPORTED_MEDIA_TYPE`                        | Charset distinto de UTF-8 (`charset=latin1`) o `Content-Encoding` no soportado. Se envía JSON en UTF-8.                                                                 |
 | 422  | `INVALID_SUPERVISOR`                            | El supervisor asignado no existe en la organización, está desactivado o no tiene rol `SUPERVISOR`.                                                                      |
 | 422  | `DOCUMENT_TYPE_MEDICAL_REQUIRES_EMPLOYEE_SCOPE` | `isMedical: true` con alcance `COMPANY`: un tipo médico es siempre de empleado.                                                                                         |
+| 422  | `DOCUMENT_TYPE_INACTIVE`                        | Se intentó exigir a un cliente un tipo de documento desactivado.                                                                                                        |
 | 423  | `ACCOUNT_LOCKED`                                | Login con la cuenta bloqueada: 5 fallos seguidos, 15 min. Misma respuesta para emails inexistentes.                                                                     |
 | 429  | `RATE_LIMITED`                                  | Se superó el límite del endpoint (ver [seguridad.md](seguridad.md#rate-limiting)).                                                                                      |
 | 500  | `INTERNAL_ERROR`                                | Error inesperado (genérico).                                                                                                                                            |
@@ -79,42 +81,45 @@ Leyenda de permiso: **pública** = sin sesión (protegida por token de un solo u
 
 ### Resumen
 
-| Método y ruta                             | Permiso                     | Éxito |
-| ----------------------------------------- | --------------------------- | ----- |
-| `GET /health`                             | pública                     | 200   |
-| `POST /api/auth/login`                    | pública                     | 200   |
-| `POST /api/auth/refresh`                  | pública (cookie + CSRF)     | 200   |
-| `POST /api/auth/logout`                   | pública (cookie + CSRF)     | 204   |
-| `POST /api/auth/forgot-password`          | pública                     | 200   |
-| `POST /api/auth/reset-password`           | pública (token)             | 204   |
-| `POST /api/auth/accept-invite`            | pública (token)             | 204   |
-| `POST /api/auth/change-password`          | `auth.change-password`      | 204   |
-| `GET /api/auth/me`                        | `auth.me`                   | 200   |
-| `GET /api/sessions`                       | `sessions.read-own`         | 200   |
-| `DELETE /api/sessions/:id`                | `sessions.revoke-own`       | 204   |
-| `POST /api/users`                         | `users.create`              | 201   |
-| `GET /api/users`                          | `users.read`                | 200   |
-| `GET /api/users/:id`                      | `users.read`                | 200   |
-| `PATCH /api/users/:id`                    | `users.update`              | 200   |
-| `POST /api/users/:id/deactivate`          | `users.deactivate`          | 200   |
-| `POST /api/users/:id/activate`            | `users.deactivate`          | 200   |
-| `POST /api/users/:id/recovery-link`       | `users.recovery-link`       | 200   |
-| `POST /api/users/:id/revoke-sessions`     | `users.revoke-sessions`     | 200   |
-| `POST /api/users/:id/unlock`              | `users.unlock`              | 204   |
-| `POST /api/clients`                       | `clients.create`            | 201   |
-| `GET /api/clients`                        | `clients.read`              | 200   |
-| `POST /api/employees`                     | `employees.create`          | 201   |
-| `GET /api/employees`                      | `employees.read`            | 200   |
-| `GET /api/employees/:id`                  | `employees.read`            | 200   |
-| `PATCH /api/employees/:id`                | `employees.update`          | 200   |
-| `POST /api/employees/:id/deactivate`      | `employees.deactivate`      | 200   |
-| `POST /api/employees/:id/activate`        | `employees.deactivate`      | 200   |
-| `POST /api/document-types`                | `document-types.create`     | 201   |
-| `GET /api/document-types`                 | `document-types.read`       | 200   |
-| `GET /api/document-types/:id`             | `document-types.read`       | 200   |
-| `PATCH /api/document-types/:id`           | `document-types.update`     | 200   |
-| `POST /api/document-types/:id/deactivate` | `document-types.deactivate` | 200   |
-| `POST /api/document-types/:id/activate`   | `document-types.deactivate` | 200   |
+| Método y ruta                                                | Permiso                      | Éxito |
+| ------------------------------------------------------------ | ---------------------------- | ----- |
+| `GET /health`                                                | pública                      | 200   |
+| `POST /api/auth/login`                                       | pública                      | 200   |
+| `POST /api/auth/refresh`                                     | pública (cookie + CSRF)      | 200   |
+| `POST /api/auth/logout`                                      | pública (cookie + CSRF)      | 204   |
+| `POST /api/auth/forgot-password`                             | pública                      | 200   |
+| `POST /api/auth/reset-password`                              | pública (token)              | 204   |
+| `POST /api/auth/accept-invite`                               | pública (token)              | 204   |
+| `POST /api/auth/change-password`                             | `auth.change-password`       | 204   |
+| `GET /api/auth/me`                                           | `auth.me`                    | 200   |
+| `GET /api/sessions`                                          | `sessions.read-own`          | 200   |
+| `DELETE /api/sessions/:id`                                   | `sessions.revoke-own`        | 204   |
+| `POST /api/users`                                            | `users.create`               | 201   |
+| `GET /api/users`                                             | `users.read`                 | 200   |
+| `GET /api/users/:id`                                         | `users.read`                 | 200   |
+| `PATCH /api/users/:id`                                       | `users.update`               | 200   |
+| `POST /api/users/:id/deactivate`                             | `users.deactivate`           | 200   |
+| `POST /api/users/:id/activate`                               | `users.deactivate`           | 200   |
+| `POST /api/users/:id/recovery-link`                          | `users.recovery-link`        | 200   |
+| `POST /api/users/:id/revoke-sessions`                        | `users.revoke-sessions`      | 200   |
+| `POST /api/users/:id/unlock`                                 | `users.unlock`               | 204   |
+| `POST /api/clients`                                          | `clients.create`             | 201   |
+| `GET /api/clients`                                           | `clients.read`               | 200   |
+| `POST /api/employees`                                        | `employees.create`           | 201   |
+| `GET /api/employees`                                         | `employees.read`             | 200   |
+| `GET /api/employees/:id`                                     | `employees.read`             | 200   |
+| `PATCH /api/employees/:id`                                   | `employees.update`           | 200   |
+| `POST /api/employees/:id/deactivate`                         | `employees.deactivate`       | 200   |
+| `POST /api/employees/:id/activate`                           | `employees.deactivate`       | 200   |
+| `POST /api/document-types`                                   | `document-types.create`      | 201   |
+| `GET /api/document-types`                                    | `document-types.read`        | 200   |
+| `GET /api/document-types/:id`                                | `document-types.read`        | 200   |
+| `PATCH /api/document-types/:id`                              | `document-types.update`      | 200   |
+| `POST /api/document-types/:id/deactivate`                    | `document-types.deactivate`  | 200   |
+| `GET /api/clients/:clientId/requirements`                    | `client-requirements.read`   | 200   |
+| `POST /api/clients/:clientId/requirements`                   | `client-requirements.manage` | 201   |
+| `DELETE /api/clients/:clientId/requirements/:documentTypeId` | `client-requirements.manage` | 204   |
+| `POST /api/document-types/:id/activate`                      | `document-types.deactivate`  | 200   |
 
 Todas las rutas autenticadas pueden dar además `401 UNAUTHENTICATED` y `403 FORBIDDEN`; no se repiten abajo.
 
@@ -438,6 +443,36 @@ Body con al menos uno de: `name`, `defaultValidityDays` (con `null` se quita la 
 
 Sin body. `200` → `{ "documentType": DocumentTypeDto }`. Idempotentes (si ya estaba en ese estado no se audita de nuevo). Error: `404`.
 
+### Requisitos de un cliente
+
+Qué tipos de documento exige cada cliente. Es la tabla que más adelante permite decidir si un empleado está habilitado para ese cliente. El cliente y el tipo tienen que ser de tu organización (si no, `404`, y además la base de datos lo rechaza con claves foráneas compuestas).
+
+Los tipos con `mandatoryForAll` (documentos generales obligatorios) se exigen siempre a todos los empleados: **no hace falta agregarlos** como requisito de cada cliente.
+
+El objeto requisito (`ClientRequirementDto`) trae el tipo ya resuelto:
+
+```json
+{
+  "id": "…",
+  "clientId": "…",
+  "documentTypeId": "…",
+  "documentType": { "id": "…", "name": "ART vigente", "scope": "EMPLOYEE", "…": "…" },
+  "createdAt": "2026-12-09T12:00:00.000Z"
+}
+```
+
+#### `GET /api/clients/:clientId/requirements`
+
+Query: `page`, `limit` (ver [paginación](#paginación)). `200` → `{ "data": [ClientRequirementDto], "meta": { … } }`, en el orden en que se agregaron. Puede incluir tipos que se desactivaron después (`documentType.active: false`). Error: `404` si el cliente no existe o es de otra organización.
+
+#### `POST /api/clients/:clientId/requirements`
+
+Body `{ "documentTypeId": "<uuid>" }`; cualquier otro campo da `400`. `201` → `{ "requirement": ClientRequirementDto }`. Se aceptan tipos de alcance empleado y de empresa. Errores: `404` (cliente o tipo inexistente o de otra organización), `409 CLIENT_REQUIREMENT_ALREADY_EXISTS`, `422 DOCUMENT_TYPE_INACTIVE`.
+
+#### `DELETE /api/clients/:clientId/requirements/:documentTypeId`
+
+Sin body. `204`. Borra la fila: un requisito es configuración, no historial (queda registrado en la auditoría). Error: `404` si el cliente no existe o no exige ese tipo.
+
 ## Auditoría de estos endpoints
 
-Cada acción relevante deja una fila en `AuditLog` con actor, IP y user agent: login (éxito, fallo, bloqueo, desbloqueo), refresh (reuso detectado, uso de gracia), logout, cambio y recuperación de contraseña, alta (y alta rechazada por email ya registrado), edición, cambio de rol, baja y alta de usuarios, invitación aceptada, sesiones revocadas alta de clientes (`CLIENT_CREATED`, con nombre y CUIT del cliente) alta, edición, baja y reactivación de tipos de documento (`DOCUMENT_TYPE_CREATED`, `DOCUMENT_TYPE_UPDATED`, `DOCUMENT_TYPE_DEACTIVATED`, `DOCUMENT_TYPE_ACTIVATED`; la edición guarda solo los campos que cambiaron) y alta, edición, baja y reactivación de empleados (`EMPLOYEE_CREATED`, `EMPLOYEE_UPDATED`, `EMPLOYEE_DEACTIVATED`, `EMPLOYEE_ACTIVATED`). En las filas de empleados **nunca** figuran el DNI ni el CUIL: si cambian, la edición queda registrada con `reason: identity_document_changed` y sin los valores. Los campos guardados pasan por una allowlist: nunca hashes ni tokens.
+Cada acción relevante deja una fila en `AuditLog` con actor, IP y user agent: login (éxito, fallo, bloqueo, desbloqueo), refresh (reuso detectado, uso de gracia), logout, cambio y recuperación de contraseña, alta (y alta rechazada por email ya registrado), edición, cambio de rol, baja y alta de usuarios, invitación aceptada, sesiones revocadas alta de clientes (`CLIENT_CREATED`, con nombre y CUIT del cliente) alta, edición, baja y reactivación de tipos de documento (`DOCUMENT_TYPE_CREATED`, `DOCUMENT_TYPE_UPDATED`, `DOCUMENT_TYPE_DEACTIVATED`, `DOCUMENT_TYPE_ACTIVATED`; la edición guarda solo los campos que cambiaron) alta y baja de requisitos de un cliente (`CLIENT_REQUIREMENT_ADDED`, `CLIENT_REQUIREMENT_REMOVED`, con el cliente y el tipo) y alta, edición, baja y reactivación de empleados (`EMPLOYEE_CREATED`, `EMPLOYEE_UPDATED`, `EMPLOYEE_DEACTIVATED`, `EMPLOYEE_ACTIVATED`). En las filas de empleados **nunca** figuran el DNI ni el CUIL: si cambian, la edición queda registrada con `reason: identity_document_changed` y sin los valores. Los campos guardados pasan por una allowlist: nunca hashes ni tokens.
