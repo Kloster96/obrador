@@ -19,8 +19,15 @@ const EMAIL = 'stuck@example.test';
 describe('failed login registers the attempt before auditing it', () => {
   it('a throwing audit on the 5th failure still locks the account and keeps the normal answers', async () => {
     const user = await createTestUser(db, { label: 'ana' });
+    // Records, for every audit write, whether the throttle row was already locked at that moment,
+    // then fails. Auditing before registering (the old order) shows up as an unlocked row on the
+    // 5th attempt; the swallowed error alone could not tell the two orders apart.
+    let attempt = 0;
+    const seen: { attempt: number; action: string; locked: boolean }[] = [];
     const audit: AuditService = {
-      async record() {
+      async record(event) {
+        const row = await db.loginThrottle.findFirst();
+        seen.push({ attempt, action: event.action, locked: row?.lockedUntil != null });
         throw new Error('audit store unavailable');
       },
     };
@@ -36,11 +43,22 @@ describe('failed login registers the attempt before auditing it', () => {
     });
 
     for (let i = 0; i < MAX_FAILED_ATTEMPTS; i++) {
+      attempt = i + 1;
       await expect(service.login(user.email, WRONG, client)).rejects.toMatchObject({
         status: 401,
         code: 'INVALID_CREDENTIALS',
       });
     }
+    const fifth = seen.filter((call) => call.attempt === MAX_FAILED_ATTEMPTS);
+    expect(fifth.map((call) => call.action).sort()).toEqual([
+      'AUTH_ACCOUNT_LOCKED',
+      'AUTH_LOGIN_FAILURE',
+    ]);
+    for (const call of fifth) expect(call.locked, call.action).toBe(true);
+    for (const call of seen.filter((c) => c.attempt < MAX_FAILED_ATTEMPTS)) {
+      expect(call.locked, `attempt ${call.attempt}`).toBe(false); // the check can tell them apart
+    }
+
     const row = await db.loginThrottle.findFirstOrThrow();
     expect(row.lockedUntil).not.toBeNull();
     expect(row.lockedUntil!.getTime()).toBeGreaterThan(Date.now());
