@@ -35,27 +35,30 @@ Flujo típico: `login` → usar el access token → cuando vence (`401 UNAUTHENT
 
 ## Códigos de error comunes
 
-| HTTP | `code`                     | Cuándo                                                                                                                                                                  |
-| ---- | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 400  | `VALIDATION_ERROR`         | Body, params o query inválidos, o campos de más (los esquemas son estrictos). También contraseña que no cumple la política (`details.path = password` o `newPassword`). |
-| 400  | `INVALID_JSON`             | El body no es JSON válido.                                                                                                                                              |
-| 400  | `BAD_REQUEST`              | Otro error del cliente al leer el body (petición abortada, `Content-Length` inválido). Mensaje fijo, sin detalles internos.                                             |
-| 400  | `INVALID_CREDENTIALS`      | En `change-password`: la contraseña actual es incorrecta (400 y no 401, para que el cliente no crea que la sesión venció).                                              |
-| 400  | `INVALID_OR_EXPIRED_TOKEN` | Enlace de invitación o recuperación inexistente, vencido, ya usado o reemplazado. Un solo mensaje para todos los casos.                                                 |
-| 401  | `UNAUTHENTICATED`          | Falta el access token, es inválido, venció, o el usuario está desactivado.                                                                                              |
-| 401  | `INVALID_CREDENTIALS`      | En `login`: email o contraseña incorrectos. **Idéntico** para email inexistente, contraseña mal, usuario inactivo o sin activar.                                        |
-| 401  | `INVALID_TOKEN`            | Refresh token ausente, vencido, ya rotado, revocado o por inactividad. La cookie se limpia.                                                                             |
-| 403  | `FORBIDDEN`                | El rol no tiene el permiso (ver la matriz en [seguridad.md](seguridad.md#matriz-de-permisos)).                                                                          |
-| 403  | `CSRF_REJECTED`            | Falta `X-Requested-With: obrador` en refresh o logout.                                                                                                                  |
-| 404  | `NOT_FOUND`                | La ruta no existe, o el recurso no existe **o es de otra organización** (no se distingue).                                                                              |
-| 409  | `CLIENT_TAX_ID_TAKEN`      | Ya existe un cliente con ese CUIT en la organización.                                                                                                                   |
-| 409  | `CONFLICT`                 | Email ya usado, regla "siempre un ADMIN activo", o estado que no admite la acción.                                                                                      |
-| 413  | `PAYLOAD_TOO_LARGE`        | Body de más de 1 MB.                                                                                                                                                    |
-| 415  | `UNSUPPORTED_MEDIA_TYPE`   | Charset distinto de UTF-8 (`charset=latin1`) o `Content-Encoding` no soportado. Se envía JSON en UTF-8.                                                                 |
-| 423  | `ACCOUNT_LOCKED`           | Login con la cuenta bloqueada: 5 fallos seguidos, 15 min. Misma respuesta para emails inexistentes.                                                                     |
-| 429  | `RATE_LIMITED`             | Se superó el límite del endpoint (ver [seguridad.md](seguridad.md#rate-limiting)).                                                                                      |
-| 500  | `INTERNAL_ERROR`           | Error inesperado (genérico).                                                                                                                                            |
-| 503  | `REQUEST_TIMEOUT`          | El request tardó más del tiempo máximo (`REQUEST_TIMEOUT_MS`).                                                                                                          |
+| HTTP | `code`                       | Cuándo                                                                                                                                                                  |
+| ---- | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 400  | `VALIDATION_ERROR`           | Body, params o query inválidos, o campos de más (los esquemas son estrictos). También contraseña que no cumple la política (`details.path = password` o `newPassword`). |
+| 400  | `INVALID_JSON`               | El body no es JSON válido.                                                                                                                                              |
+| 400  | `BAD_REQUEST`                | Otro error del cliente al leer el body (petición abortada, `Content-Length` inválido). Mensaje fijo, sin detalles internos.                                             |
+| 400  | `INVALID_CREDENTIALS`        | En `change-password`: la contraseña actual es incorrecta (400 y no 401, para que el cliente no crea que la sesión venció).                                              |
+| 400  | `INVALID_OR_EXPIRED_TOKEN`   | Enlace de invitación o recuperación inexistente, vencido, ya usado o reemplazado. Un solo mensaje para todos los casos.                                                 |
+| 401  | `UNAUTHENTICATED`            | Falta el access token, es inválido, venció, o el usuario está desactivado.                                                                                              |
+| 401  | `INVALID_CREDENTIALS`        | En `login`: email o contraseña incorrectos. **Idéntico** para email inexistente, contraseña mal, usuario inactivo o sin activar.                                        |
+| 401  | `INVALID_TOKEN`              | Refresh token ausente, vencido, ya rotado, revocado o por inactividad. La cookie se limpia.                                                                             |
+| 403  | `FORBIDDEN`                  | El rol no tiene el permiso (ver la matriz en [seguridad.md](seguridad.md#matriz-de-permisos)).                                                                          |
+| 403  | `CSRF_REJECTED`              | Falta `X-Requested-With: obrador` en refresh o logout.                                                                                                                  |
+| 404  | `NOT_FOUND`                  | La ruta no existe, o el recurso no existe **o es de otra organización** (no se distingue).                                                                              |
+| 409  | `CLIENT_TAX_ID_TAKEN`        | Ya existe un cliente con ese CUIT en la organización.                                                                                                                   |
+| 409  | `EMPLOYEE_FILE_NUMBER_TAKEN` | Ya existe un empleado con ese legajo en la organización.                                                                                                                |
+| 409  | `EMPLOYEE_CUIL_TAKEN`        | Ya existe un empleado con ese CUIL en la organización.                                                                                                                  |
+| 409  | `CONFLICT`                   | Email ya usado, regla "siempre un ADMIN activo", o estado que no admite la acción.                                                                                      |
+| 413  | `PAYLOAD_TOO_LARGE`          | Body de más de 1 MB.                                                                                                                                                    |
+| 415  | `UNSUPPORTED_MEDIA_TYPE`     | Charset distinto de UTF-8 (`charset=latin1`) o `Content-Encoding` no soportado. Se envía JSON en UTF-8.                                                                 |
+| 422  | `INVALID_SUPERVISOR`         | El supervisor asignado no existe en la organización, está desactivado o no tiene rol `SUPERVISOR`.                                                                      |
+| 423  | `ACCOUNT_LOCKED`             | Login con la cuenta bloqueada: 5 fallos seguidos, 15 min. Misma respuesta para emails inexistentes.                                                                     |
+| 429  | `RATE_LIMITED`               | Se superó el límite del endpoint (ver [seguridad.md](seguridad.md#rate-limiting)).                                                                                      |
+| 500  | `INTERNAL_ERROR`             | Error inesperado (genérico).                                                                                                                                            |
+| 503  | `REQUEST_TIMEOUT`            | El request tardó más del tiempo máximo (`REQUEST_TIMEOUT_MS`).                                                                                                          |
 
 ## Paginación
 
@@ -98,6 +101,12 @@ Leyenda de permiso: **pública** = sin sesión (protegida por token de un solo u
 | `POST /api/users/:id/unlock`          | `users.unlock`          | 204   |
 | `POST /api/clients`                   | `clients.create`        | 201   |
 | `GET /api/clients`                    | `clients.read`          | 200   |
+| `POST /api/employees`                 | `employees.create`      | 201   |
+| `GET /api/employees`                  | `employees.read`        | 200   |
+| `GET /api/employees/:id`              | `employees.read`        | 200   |
+| `PATCH /api/employees/:id`            | `employees.update`      | 200   |
+| `POST /api/employees/:id/deactivate`  | `employees.deactivate`  | 200   |
+| `POST /api/employees/:id/activate`    | `employees.deactivate`  | 200   |
 
 Todas las rutas autenticadas pueden dar además `401 UNAUTHENTICATED` y `403 FORBIDDEN`; no se repiten abajo.
 
@@ -311,6 +320,67 @@ Cualquier otro campo (`organizationId`, `active`, `id`…) da `400`. `201` → `
 
 Query: `page`, `limit` (ver [paginación](#paginación)), `active` (`true` o `false`). `200` → `{ "data": [ClientDto], "meta": { … } }`, ordenado por fecha de creación descendente.
 
+### Empleados
+
+Todo está acotado a la organización: un empleado de otra organización es `404`. Dos reglas más, centralizadas en el servicio (ver [seguridad.md](seguridad.md#datos-personales-de-empleados)):
+
+- **SUPERVISOR ve solo a los empleados que tiene asignados.** En el listado los demás no aparecen (un filtro `supervisorId` ajeno devuelve vacío) y en el detalle, la edición o la baja responden `404 NOT_FOUND`, nunca `403`: no se confirma que existen.
+- **DNI y CUIL enmascarados.** En todos los listados y, en el detalle, para SUPERVISOR y VIEWER. Solo ADMIN y HSE los ven completos en el detalle (y en la respuesta de alta o edición). `personalDataMasked` avisa si la respuesta viene enmascarada.
+
+El objeto empleado (`EmployeeDto`):
+
+```json
+{
+  "id": "…",
+  "fileNumber": "L-0001",
+  "firstName": "Juan",
+  "lastName": "Pérez",
+  "dni": "12345678",
+  "cuil": "20-12345678-6",
+  "personalDataMasked": false,
+  "category": "Oficial",
+  "position": "Soldador",
+  "hireDate": "2026-03-15",
+  "active": true,
+  "supervisorId": null,
+  "createdAt": "2026-12-09T12:00:00.000Z"
+}
+```
+
+Enmascarado: `"dni": "****5678"`, `"cuil": "20-****5678-6"`, `"personalDataMasked": true`.
+
+#### `POST /api/employees`
+
+| Campo          | Tipo        | Notas                                                                                                                                      |
+| -------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `fileNumber`   | string      | legajo, 1 a 30; único en la organización                                                                                                   |
+| `firstName`    | string      | 1 a 100                                                                                                                                    |
+| `lastName`     | string      | 1 a 100                                                                                                                                    |
+| `dni`          | string      | 7 u 8 dígitos, con o sin puntos (`12.345.678`); se guarda solo con dígitos                                                                 |
+| `cuil`         | string      | con o sin guiones; **se valida el dígito verificador** y el prefijo (20, 23, 24 o 27); se guarda `NN-NNNNNNNN-N`; único en la organización |
+| `category`     | string      | texto libre, 1 a 100 (la categoría depende del convenio: oficial, medio oficial, ayudante, soldador calificado…)                           |
+| `position`     | string      | texto libre, 1 a 100                                                                                                                       |
+| `hireDate`     | string      | fecha `YYYY-MM-DD` (fechas imposibles como `2026-02-30` dan `400`)                                                                         |
+| `supervisorId` | uuid o null | opcional; usuario **activo** con rol `SUPERVISOR` de la organización                                                                       |
+
+Cualquier otro campo (`organizationId`, `active`, `id`, `role`…) da `400`. `201` → `{ "employee": EmployeeDto }` (el alta nace activa). Errores: `400 VALIDATION_ERROR` (los valores enviados, incluidos DNI y CUIL, no se repiten en `details`), `409 EMPLOYEE_FILE_NUMBER_TAKEN`, `409 EMPLOYEE_CUIL_TAKEN`, `422 INVALID_SUPERVISOR`.
+
+#### `GET /api/employees`
+
+Query: `page`, `limit` (ver [paginación](#paginación)), `active` (`true` o `false`), `supervisorId` (uuid) y `search` (palabras que se buscan, sin distinguir mayúsculas, en nombre, apellido y legajo; todas tienen que coincidir). `200` → `{ "data": [EmployeeDto], "meta": { … } }`, ordenado por apellido y nombre. Siempre con DNI y CUIL enmascarados. Para SUPERVISOR el resultado se limita a sus empleados, sin importar los filtros.
+
+#### `GET /api/employees/:id`
+
+`200` → `{ "employee": EmployeeDto }`. `404 NOT_FOUND` si no existe, es de otra organización o (SUPERVISOR) no está asignado a quien consulta.
+
+#### `PATCH /api/employees/:id`
+
+Body con al menos uno de: `fileNumber`, `firstName`, `lastName`, `dni`, `cuil`, `category`, `position`, `hireDate`, `supervisorId` (con `null` se quita el supervisor). **No** acepta `active` ni `organizationId`: el estado cambia solo con `deactivate` y `activate`. `200` → `{ "employee": EmployeeDto }`. Errores: `400`, `404`, `409` (legajo o CUIL de otro empleado), `422 INVALID_SUPERVISOR`.
+
+#### `POST /api/employees/:id/deactivate` y `POST /api/employees/:id/activate`
+
+Sin body. Los empleados no se borran: se desactivan. `200` → `{ "employee": EmployeeDto }`. Son idempotentes (si ya estaba en ese estado devuelven el empleado sin cambios y sin auditar de nuevo). Error: `404`.
+
 ## Auditoría de estos endpoints
 
-Cada acción relevante deja una fila en `AuditLog` con actor, IP y user agent: login (éxito, fallo, bloqueo, desbloqueo), refresh (reuso detectado, uso de gracia), logout, cambio y recuperación de contraseña, alta (y alta rechazada por email ya registrado), edición, cambio de rol, baja y alta de usuarios, invitación aceptada, sesiones revocadas y alta de clientes (`CLIENT_CREATED`, con nombre y CUIT del cliente). Los campos guardados pasan por una allowlist: nunca hashes ni tokens.
+Cada acción relevante deja una fila en `AuditLog` con actor, IP y user agent: login (éxito, fallo, bloqueo, desbloqueo), refresh (reuso detectado, uso de gracia), logout, cambio y recuperación de contraseña, alta (y alta rechazada por email ya registrado), edición, cambio de rol, baja y alta de usuarios, invitación aceptada, sesiones revocadas alta de clientes (`CLIENT_CREATED`, con nombre y CUIT del cliente) y alta, edición, baja y reactivación de empleados (`EMPLOYEE_CREATED`, `EMPLOYEE_UPDATED`, `EMPLOYEE_DEACTIVATED`, `EMPLOYEE_ACTIVATED`). En las filas de empleados **nunca** figuran el DNI ni el CUIL: si cambian, la edición queda registrada con `reason: identity_document_changed` y sin los valores. Los campos guardados pasan por una allowlist: nunca hashes ni tokens.
