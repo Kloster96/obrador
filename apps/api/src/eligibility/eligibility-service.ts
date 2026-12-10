@@ -1,5 +1,14 @@
-import type { AuthUser, EmployeeEligibilityDto, EmployeeEligibilityQuery } from '@obrador/shared';
-import { ELIGIBILITY_MAX_DAYS_BACK } from '@obrador/shared';
+import {
+  buildPageMeta,
+  ELIGIBILITY_MATRIX_MAX_CLIENTS,
+  ELIGIBILITY_MAX_DAYS_BACK,
+  type AuthUser,
+  type EligibilityMatrixQuery,
+  type EligibilityMatrixResponse,
+  type EligibilityMatrixRowDto,
+  type EmployeeEligibilityDto,
+  type EmployeeEligibilityQuery,
+} from '@obrador/shared';
 import type { ScopedPrisma } from '../db/scoped-prisma.js';
 import { AppError, notFound } from '../http/errors.js';
 import { addDays, endOfDayInTimeZone, todayInTimeZone } from '../time/today-in-time-zone.js';
@@ -32,6 +41,11 @@ export interface EligibilityService {
     employeeId: string,
     query: EmployeeEligibilityQuery,
   ): Promise<EmployeeEligibilityDto>;
+  /** Employees (one page) x clients, with a FIXED number of queries whatever the page size. */
+  matrix(
+    ctx: EligibilityContext,
+    query: EligibilityMatrixQuery,
+  ): Promise<EligibilityMatrixResponse>;
 }
 
 const isoDate = (date: Date): string => date.toISOString().slice(0, 10);
@@ -181,6 +195,143 @@ export function createEligibilityService({ now }: EligibilityServiceDeps): Eligi
         reason: summary.reason,
         blockedByCompany: summary.blockedByCompany,
         requirements: summary.requirements,
+      };
+    },
+
+    async matrix(ctx, query) {
+      const { db, actor } = ctx;
+      const when = await resolveEvaluationDate(ctx, now(), query.date);
+
+      // Columns: one client (any state) or the active ones, capped.
+      let clients: { id: string; name: string; active: boolean }[];
+      if (query.clientId !== undefined) {
+        const one = await db.client.findFirst({
+          where: { id: query.clientId },
+          select: { id: true, name: true, active: true },
+        });
+        if (!one) throw notFound('No encontramos al cliente.');
+        clients = [one];
+      } else {
+        clients = await db.client.findMany({
+          where: { active: true },
+          orderBy: [{ name: 'asc' }, { id: 'asc' }],
+          take: ELIGIBILITY_MATRIX_MAX_CLIENTS + 1,
+          select: { id: true, name: true, active: true },
+        });
+        if (clients.length > ELIGIBILITY_MATRIX_MAX_CLIENTS) {
+          throw new AppError(
+            422,
+            'ELIGIBILITY_TOO_MANY_CLIENTS',
+            `Hay más de ${ELIGIBILITY_MATRIX_MAX_CLIENTS} clientes activos: filtrá por un cliente para ver la matriz.`,
+          );
+        }
+      }
+
+      // Rows: one page of employees (a SUPERVISOR only sees their own crew).
+      const where = {
+        ...(query.includeInactive ? {} : { active: true }),
+        ...(actor.role === 'SUPERVISOR' ? { supervisorId: actor.id } : {}),
+      };
+      const [employees, total] = await Promise.all([
+        db.employee.findMany({
+          where,
+          orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }, { id: 'asc' }],
+          skip: (query.page - 1) * query.limit,
+          take: query.limit,
+          select: { id: true, fileNumber: true, firstName: true, lastName: true, active: true },
+        }),
+        db.employee.count({ where }),
+      ]);
+
+      // Everything else in bulk, by id lists: types, then the documents of the page.
+      const { types, typeIdsOf } = await loadRequiredTypes(
+        db,
+        clients.map((c) => c.id),
+      );
+      const requiredByClient = new Map(
+        clients.map((c) => [c.id, requiredTypes({ clientTypeIds: typeIdsOf(c.id), types })]),
+      );
+      const typeIdsOfScope = (scope: 'EMPLOYEE' | 'COMPANY') => [
+        ...new Set(
+          [...requiredByClient.values()].flatMap((required) =>
+            required.filter((r) => r.type.scope === scope).map((r) => r.type.id),
+          ),
+        ),
+      ];
+      const employeeTypeIds = typeIdsOfScope('EMPLOYEE');
+      const companyTypeIds = typeIdsOfScope('COMPANY');
+      const [employeeDocs, companyDocs] = await Promise.all([
+        employees.length === 0 || employeeTypeIds.length === 0
+          ? []
+          : db.employeeDocument.findMany({
+              where: {
+                employeeId: { in: employees.map((e) => e.id) },
+                documentTypeId: { in: employeeTypeIds },
+              },
+              select: { ...DOC_SELECT, employeeId: true, medicalResult: true },
+            }),
+        employees.length === 0 || companyTypeIds.length === 0
+          ? []
+          : db.companyDocument.findMany({
+              where: { documentTypeId: { in: companyTypeIds } },
+              select: DOC_SELECT,
+            }),
+      ]);
+      const docsOfEmployee = new Map<string, EligibilityDocument[]>();
+      for (const row of employeeDocs) {
+        const list = docsOfEmployee.get(row.employeeId) ?? [];
+        list.push(toEligibilityDocument(row));
+        docsOfEmployee.set(row.employeeId, list);
+      }
+      const company = companyDocs.map(toEligibilityDocument);
+
+      // The company side is the same for every employee: once per client.
+      const companyResultsOf = new Map(
+        clients.map((c) => [
+          c.id,
+          evaluateRequirements(
+            (requiredByClient.get(c.id) ?? []).filter((r) => r.type.scope === 'COMPANY'),
+            company,
+            when,
+          ),
+        ]),
+      );
+
+      const data: EligibilityMatrixRowDto[] = employees.map((employee) => {
+        const docs = docsOfEmployee.get(employee.id) ?? [];
+        const cells: EligibilityMatrixRowDto['cells'] = {};
+        for (const client of clients) {
+          const summary = summarizeEligibility({
+            employeeActive: employee.active,
+            clientActive: client.active,
+            employeeResults: evaluateRequirements(
+              (requiredByClient.get(client.id) ?? []).filter((r) => r.type.scope === 'EMPLOYEE'),
+              docs,
+              when,
+            ),
+            companyResults: companyResultsOf.get(client.id) ?? [],
+          });
+          cells[client.id] = {
+            eligible: summary.eligible,
+            blockingCount: summary.blockingCount,
+            reason: summary.reason,
+          };
+        }
+        return {
+          employeeId: employee.id,
+          fileNumber: employee.fileNumber,
+          firstName: employee.firstName,
+          lastName: employee.lastName,
+          active: employee.active,
+          cells,
+        };
+      });
+
+      return {
+        date: when.date,
+        clients: clients.map(({ id, name }) => ({ id, name })),
+        data,
+        meta: buildPageMeta(query, total),
       };
     },
   };
