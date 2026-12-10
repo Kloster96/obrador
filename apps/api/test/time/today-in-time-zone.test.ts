@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { addDays, todayInTimeZone } from '../../src/time/today-in-time-zone.js';
 
 describe('todayInTimeZone', () => {
@@ -18,6 +18,18 @@ describe('todayInTimeZone', () => {
 
   it('returns a zero-padded YYYY-MM-DD', () => {
     expect(todayInTimeZone('UTC', new Date('2026-01-05T12:00:00Z'))).toBe('2026-01-05');
+  });
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it('builds the date from its parts, not from how a locale happens to format it', () => {
+    // If a runtime ever formatted en-CA differently (ICU data changes), the result must not move.
+    // `format` is a getter on the prototype; typed loosely so the spy can replace it.
+    const prototype = Intl.DateTimeFormat.prototype as unknown as Record<'format', unknown>;
+    vi.spyOn(prototype, 'format', 'get').mockReturnValue(() => '12/09/2026');
+    expect(
+      todayInTimeZone('America/Argentina/Buenos_Aires', new Date('2026-12-10T02:30:00Z')),
+    ).toBe('2026-12-09');
   });
 });
 

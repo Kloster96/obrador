@@ -9,13 +9,16 @@
  * unknown zone.
  */
 export function todayInTimeZone(timeZone: string, now: Date): string {
-  // The en-CA locale formats dates as YYYY-MM-DD.
-  return new Intl.DateTimeFormat('en-CA', {
+  // formatToParts gives each field on its own, so the result never depends on how a locale
+  // happens to order or punctuate a date (ICU data can change between runtimes).
+  const parts = new Intl.DateTimeFormat('en-US', {
     timeZone,
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
-  }).format(now);
+  }).formatToParts(now);
+  const part = (type: 'year' | 'month' | 'day') => parts.find((p) => p.type === type)?.value ?? '';
+  return `${part('year')}-${part('month')}-${part('day')}`;
 }
 
 /** Adds (or subtracts) whole calendar days to a YYYY-MM-DD date. */
