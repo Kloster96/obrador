@@ -113,6 +113,8 @@ Hallazgos de la revisión de los arreglos (`89d23da..HEAD`). Ninguno es CRITICAL
 - [ ] **Las consultas de habilitación cargan todo el historial de documentos** de los tipos exigidos. Arreglo: acotar con `issueDate <= D` (`eligibility/eligibility-service.ts`).
 - [ ] **El paso de drift del CI depende de que `npm test` haya migrado la base.** Arreglo: correr `npm run db:deploy -w @obrador/api` antes de `db:drift`, documentar que compara contra `DATABASE_URL` (en local, la base de desarrollo tiene que estar migrada) y sumar `db:drift` a la tabla de comandos de `CLAUDE.md` (`.github/workflows/`, `apps/api/package.json`).
 - [ ] **`organization.timezone` no se valida como zona IANA.** Hoy ningún endpoint ni script la escribe (queda el valor por defecto de `schema.prisma`), pero `todayInTimeZone` y `endOfDayInTimeZone` tiran `RangeError` con una zona inválida. Arreglo: validarla con `Intl.supportedValuesOf('timeZone')` (o probando `Intl.DateTimeFormat`) cuando se agregue la edición de la organización o un parámetro en `create-admin` (`time/today-in-time-zone.ts`).
+- [ ] **Documento pendiente que el job barrió sin aprobar y que cubría D.** Hoy da `MISSING` para D (antes daba `EXPIRED`). Decidir con el autor si tiene que ser `PENDING_REVIEW` o `EXPIRED`, registrarlo en el supuesto 42 y fijarlo con un test (`eligibility/eligibility.ts`, líneas ~144-159).
+- [ ] **Tests faltantes de precedencia** (`eligibility.test.ts`): un `REJECTED` con `issueDate <= D` junto a un pendiente emitido después de D, y un `PENDING_REVIEW` con `expiryDate < D` aislado.
 
 ## Fase 4
 
