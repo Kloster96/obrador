@@ -63,10 +63,14 @@ function startOfDayInTimeZone(date: string, timeZone: string): Date {
   // daylight-saving change.
   const first = utcMidnight - zoneOffsetMs(timeZone, new Date(utcMidnight));
   const second = utcMidnight - zoneOffsetMs(timeZone, new Date(first));
-  // When the two disagree, local midnight falls in the gap of a clock jump: the earlier candidate
-  // is still the previous day (23:00 local), the later one is the jump itself, where the day
-  // starts (America/Santiago in September, America/Havana in March, Africa/Cairo in April).
-  return new Date(Math.max(first, second));
+  // Each candidate is local midnight under one of the two offsets around the change. The passes
+  // disagree whenever a change falls between them, which is not only a gap at midnight: clocks
+  // going back east of UTC (Sydney, Auckland in April) or jumping forward before midnight (Nuuk
+  // in March) do it too. Keep `second` if it lands on `date`, else `first`. When midnight
+  // exists, `second` is it (`first` can be an hour late, already 01:00). When it falls in a gap
+  // (Santiago in September, Havana in March, Cairo in April), `second` is 23:00 of the day
+  // before, and `first` is the jump itself, where the day starts.
+  return new Date(todayInTimeZone(timeZone, new Date(second)) === date ? second : first);
 }
 
 /**
