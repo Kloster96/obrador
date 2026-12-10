@@ -262,6 +262,17 @@ describe('POST /api/employees/:id/documents', () => {
       expect(await db.employeeDocument.count()).toBe(0);
     });
 
+    it('treats an empty file part as no file (a form that always sends the field)', async () => {
+      const s = await setupDocuments();
+      const res = await upload(s.app, s.hse, `/api/employees/${s.mine.id}/documents`, {
+        file: { buffer: Buffer.alloc(0) },
+        fields: fields(s, { medicalResult: 'FIT' }),
+      });
+      expect(res.status).toBe(201);
+      expect(res.body.document).toMatchObject({ hasFile: false, medicalResult: 'FIT' });
+      expect(s.storage.objects.size).toBe(0);
+    });
+
     it('forbids a medical result on a non-medical type (422 MEDICAL_RESULT_NOT_ALLOWED)', async () => {
       const s = await setupDocuments();
       const res = await upload(s.app, s.hse, `/api/employees/${s.mine.id}/documents`, {

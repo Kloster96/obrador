@@ -207,9 +207,12 @@ export function createDocumentService(deps: DocumentServiceDeps): DocumentServic
     ctx: DocumentContext,
     type: DocumentTypeRow,
     body: UploadDocumentBody,
-    buffer: Buffer | undefined,
+    received: Buffer | undefined,
   ): Promise<PreparedUpload> {
     const { db, actor } = ctx;
+    // A form that always sends the `file` field sends it empty when nothing was picked: on a
+    // medical type that is "no file". A non-medical type keeps FILE_EMPTY (validateUploadedFile).
+    const buffer = type.isMedical && received?.length === 0 ? undefined : received;
     if (type.isMedical) {
       if (buffer !== undefined) {
         throw new AppError(
