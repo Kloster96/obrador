@@ -568,6 +568,39 @@ Errores: `404` (inexistente o de otra organización), `409 DOCUMENT_NOT_PENDING_
 
 Body estricto `{ "reason": "…" }` (3 a 500 caracteres, se recorta). Pasa un `PENDING_REVIEW` a `REJECTED` y guarda el motivo en `rejectionReason`. Mismas respuestas y errores que aprobar, salvo que rechazar un documento vencido sí se puede. **El motivo es texto libre: quien lo muestre (web, PDF, email) tiene que escaparlo; la API solo lo devuelve en JSON.**
 
+#### `GET /api/documents/pending-review`
+
+Cola de revisión. Solo ADMIN y HSE. Query: `kind` (**obligatorio**: `EMPLOYEE` o `COMPANY`), `page`, `limit`. Devuelve los documentos `PENDING_REVIEW` del tipo pedido, **del más viejo al más nuevo** (por fecha de carga), así nada queda olvidado. `200` → `{ "data": [ReviewQueueItem], "meta": { … } }`. Query estricta: cualquier otro parámetro o un `kind` inválido da `400 VALIDATION_ERROR`.
+
+Los documentos de empleados y de la empresa viven en tablas distintas y una lista mezclada con paginación exacta pediría un `UNION` (SQL crudo, prohibido) o traer todo y ordenar en memoria; por eso se pide **un `kind` por vez** (la web hace dos llamadas). Un `ReviewQueueItem`:
+
+```json
+{
+  "kind": "EMPLOYEE",
+  "id": "…",
+  "documentTypeId": "…",
+  "documentTypeName": "Seguro ART",
+  "employeeId": "…",
+  "employeeFileNumber": "L-0007",
+  "employeeName": "Ana Pérez",
+  "hasFile": true,
+  "medicalResult": null,
+  "issueDate": "2026-12-01",
+  "expiryDate": "2027-12-01",
+  "status": "PENDING_REVIEW",
+  "daysToExpiry": 357,
+  "uploadedAt": "2026-12-01T10:00:00.000Z",
+  "uploadedById": "…",
+  "uploadedByName": "Sergio Gómez"
+}
+```
+
+Los campos del empleado son `null` en los documentos de la empresa. **Nunca** incluye DNI ni CUIL (solo legajo y nombre). `daysToExpiry` son los días corridos desde hoy (zona de la organización) hasta el vencimiento; negativo si ya pasó.
+
+#### `GET /api/documents/expiring`
+
+Documentos por vencer y vencidos: la base del flujo de avisos de n8n (los umbrales 30/15/7/0 se definen en la fase de automatización). Solo ADMIN y HSE. Query: `kind` (**obligatorio**), `days` (0 a 365, por defecto 30), `includeExpired` (`true` por defecto), `page`, `limit`. Devuelve los `APPROVED` con `expiryDate` de hoy a `hoy + days` (inclusive; "hoy" en la zona horaria de la organización) y, con `includeExpired=true`, también los `EXPIRED`. Los `APPROVED` cuya fecha ya pasó pero el job todavía no marcó (hasta una hora) se listan igual, con `daysToExpiry` negativo. Orden: vencimiento ascendente. Misma forma de respuesta que la cola de revisión. Ojo: los `EXPIRED` son **todo** el historial vencido (incluso documentos ya reemplazados por uno vigente); quien los consuma tiene que filtrar por lo que necesite.
+
 ## Auditoría de estos endpoints
 
 Cada acción relevante deja una fila en `AuditLog` con actor, IP y user agent: login (éxito, fallo, bloqueo, desbloqueo), refresh (reuso detectado, uso de gracia), logout, cambio y recuperación de contraseña, alta (y alta rechazada por email ya registrado), edición, cambio de rol, baja y alta de usuarios, invitación aceptada y sesiones revocadas; alta de clientes (`CLIENT_CREATED`, con nombre y CUIT del cliente); alta, edición, baja y reactivación de tipos de documento (`DOCUMENT_TYPE_CREATED`, `DOCUMENT_TYPE_UPDATED`, `DOCUMENT_TYPE_DEACTIVATED`, `DOCUMENT_TYPE_ACTIVATED`; la edición guarda solo los campos que cambiaron); alta y baja de requisitos de un cliente (`CLIENT_REQUIREMENT_ADDED`, `CLIENT_REQUIREMENT_REMOVED`, con el cliente y el tipo); y alta, edición, baja y reactivación de empleados (`EMPLOYEE_CREATED`, `EMPLOYEE_UPDATED`, `EMPLOYEE_DEACTIVATED`, `EMPLOYEE_ACTIVATED`), más `EMPLOYEE_SUPERVISOR_UNASSIGNED` por cada empleado que quedó sin supervisor porque el suyo se desactivó o cambió de rol. En las filas de empleados **nunca** figuran el DNI ni el CUIL: si cambian, la edición queda registrada con `reason: identity_document_changed` y sin los valores. El job de vencimientos audita `DOCUMENTS_EXPIRED` (una fila por organización y corrida, sin actor, con las cantidades). Las revisiones auditan `EMPLOYEE_DOCUMENT_APPROVED`, `EMPLOYEE_DOCUMENT_REJECTED`, `COMPANY_DOCUMENT_APPROVED` y `COMPANY_DOCUMENT_REJECTED` (con `uploadedById` y `selfReview`; sin el motivo). Los documentos auditan `EMPLOYEE_DOCUMENT_UPLOADED` y `COMPANY_DOCUMENT_UPLOADED` (ids, tipo, estado, tipo de archivo y tamaño; nunca el contenido, la clave de almacenamiento ni el hash) y cada enlace de descarga emitido (`EMPLOYEE_DOCUMENT_DOWNLOAD_LINK_ISSUED`, `COMPANY_DOCUMENT_DOWNLOAD_LINK_ISSUED`). Los campos guardados pasan por una allowlist: nunca hashes ni tokens.
