@@ -28,6 +28,11 @@ export interface S3Timeouts {
   connectionTimeoutMs: number;
   /** Maximum time of one request and its response; past it the SDK throws a TimeoutError. */
   requestTimeoutMs: number;
+  /**
+   * Total tries of one call (1 = no retry). `requestTimeoutMs` is PER ATTEMPT, so the worst case of
+   * a call is about `maxAttempts x (connection + request timeout)` plus the retry backoff.
+   */
+  maxAttempts: number;
 }
 
 /** A storage on the same network connects in milliseconds: 5 s means it is down. */
@@ -38,10 +43,18 @@ export const S3_CONNECTION_TIMEOUT_MS = 5_000;
  * becomes a clean error (and the compensation runs) before the client's request is cut.
  */
 export const S3_REQUEST_TIMEOUT_MS = 30_000;
+/**
+ * No SDK retries: the SDK default is 3 attempts, which turns 30 s into ~90 s plus backoff for a hung
+ * put, and the compensating delete (after a failed row) would take as long again, past the 120 s
+ * upload limit. With one attempt a put and its delete take at most 2 x 35 s. Retrying is the
+ * client's job (same Idempotency-Key), and an orphan object is harmless garbage.
+ */
+export const S3_MAX_ATTEMPTS = 1;
 
 export const DEFAULT_S3_TIMEOUTS: S3Timeouts = {
   connectionTimeoutMs: S3_CONNECTION_TIMEOUT_MS,
   requestTimeoutMs: S3_REQUEST_TIMEOUT_MS,
+  maxAttempts: S3_MAX_ATTEMPTS,
 };
 
 /** S3 implementation of ObjectStorage (works against AWS S3, RustFS and MinIO). */
@@ -54,6 +67,7 @@ export function createS3Storage(
       endpoint,
       region: config.region,
       forcePathStyle: config.forcePathStyle,
+      maxAttempts: timeouts.maxAttempts,
       credentials: { accessKeyId: config.accessKey, secretAccessKey: config.secretKey },
       requestHandler: {
         connectionTimeout: timeouts.connectionTimeoutMs,
