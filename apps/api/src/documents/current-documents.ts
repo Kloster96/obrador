@@ -2,7 +2,13 @@ import type { DocumentStatus } from '@obrador/shared';
 
 /**
  * Which document is the CURRENT one for a requirement, and which ones it replaced. Pure functions
- * (no I/O): the expiring listing uses them today and the eligibility check (next batch) will too.
+ * (no I/O): the expiring listing uses them.
+ *
+ * NOT the eligibility rule. This file answers "is it valid TODAY" from the current status (APPROVED +
+ * not past its expiry), which is what the work queues need. Eligibility answers "was it valid on
+ * date D" (possibly in the past) from `approvedAt` and the dates, ignoring the status, in
+ * `eligibility/eligibility.ts`. The two differ on purpose: a document approved and later expired by
+ * the job is not "current" here but still enables a past date there.
  *
  * - A document is currently valid when it is APPROVED and its expiry is today or later (valid
  *   THROUGH the expiry date, organization time zone). The status alone is not enough: the expiry

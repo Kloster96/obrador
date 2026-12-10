@@ -27,3 +27,47 @@ export function addDays(date: string, days: number): string {
   result.setUTCDate(result.getUTCDate() + days);
   return result.toISOString().slice(0, 10);
 }
+
+/** Offset (local minus UTC, in ms) of an IANA zone at an instant, to the second. */
+function zoneOffsetMs(timeZone: string, at: Date): number {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    hourCycle: 'h23',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  }).formatToParts(at);
+  const n = (type: Intl.DateTimeFormatPartTypes) =>
+    Number(parts.find((p) => p.type === type)?.value);
+  const localAsUtc = Date.UTC(
+    n('year'),
+    n('month') - 1,
+    n('day'),
+    n('hour'),
+    n('minute'),
+    n('second'),
+  );
+  return localAsUtc - Math.floor(at.getTime() / 1000) * 1000;
+}
+
+/** The instant of 00:00:00.000 local time of `date` in the zone. */
+function startOfDayInTimeZone(date: string, timeZone: string): Date {
+  const utcMidnight = Date.parse(`${date}T00:00:00.000Z`);
+  // The offset depends on the instant, so refine twice: the guess may sit on the other side of a
+  // daylight-saving change.
+  let instant = utcMidnight - zoneOffsetMs(timeZone, new Date(utcMidnight));
+  instant = utcMidnight - zoneOffsetMs(timeZone, new Date(instant));
+  return new Date(instant);
+}
+
+/**
+ * The last millisecond of a calendar date in an IANA time zone (23:59:59.999 local): the end of
+ * "the day D" for the organization. Computed as one millisecond before the start of the next
+ * day, so 23- and 25-hour days (daylight saving) come out right. Uses Intl only.
+ */
+export function endOfDayInTimeZone(date: string, timeZone: string): Date {
+  return new Date(startOfDayInTimeZone(addDays(date, 1), timeZone).getTime() - 1);
+}

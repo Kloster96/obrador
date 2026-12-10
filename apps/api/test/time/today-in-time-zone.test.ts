@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { addDays, todayInTimeZone } from '../../src/time/today-in-time-zone.js';
+import { addDays, endOfDayInTimeZone, todayInTimeZone } from '../../src/time/today-in-time-zone.js';
 
 describe('todayInTimeZone', () => {
   it('uses the organization time zone, not UTC, near midnight', () => {
@@ -38,5 +38,47 @@ describe('addDays', () => {
     expect(addDays('2026-12-10', 365)).toBe('2027-12-10');
     expect(addDays('2026-12-31', 1)).toBe('2027-01-01');
     expect(addDays('2028-02-28', 1)).toBe('2028-02-29');
+  });
+});
+
+describe('endOfDayInTimeZone', () => {
+  const BA = 'America/Argentina/Buenos_Aires';
+
+  it('is the last millisecond of the local day, Buenos Aires (UTC-3)', () => {
+    expect(endOfDayInTimeZone('2026-12-09', BA).toISOString()).toBe('2026-12-10T02:59:59.999Z');
+  });
+
+  it('is the last millisecond of the local day east of Greenwich (Tokyo, UTC+9)', () => {
+    expect(endOfDayInTimeZone('2026-12-09', 'Asia/Tokyo').toISOString()).toBe(
+      '2026-12-09T14:59:59.999Z',
+    );
+  });
+
+  it('follows daylight saving time (Madrid: +1 in winter, +2 in summer)', () => {
+    expect(endOfDayInTimeZone('2026-12-09', 'Europe/Madrid').toISOString()).toBe(
+      '2026-12-09T22:59:59.999Z',
+    );
+    expect(endOfDayInTimeZone('2026-07-09', 'Europe/Madrid').toISOString()).toBe(
+      '2026-07-09T21:59:59.999Z',
+    );
+    // The day the clocks go back (Oct 25 2026, 25 hours long) and forward (Mar 29 2026, 23 hours).
+    expect(endOfDayInTimeZone('2026-10-25', 'Europe/Madrid').toISOString()).toBe(
+      '2026-10-25T22:59:59.999Z',
+    );
+    expect(endOfDayInTimeZone('2026-03-29', 'Europe/Madrid').toISOString()).toBe(
+      '2026-03-29T21:59:59.999Z',
+    );
+  });
+
+  it('round-trips: the instant is on the date, one millisecond later is the next day', () => {
+    for (const zone of [BA, 'Asia/Tokyo', 'Europe/Madrid', 'UTC', 'Asia/Kolkata']) {
+      for (const date of ['2026-01-01', '2026-02-28', '2026-12-31']) {
+        const end = endOfDayInTimeZone(date, zone);
+        expect(todayInTimeZone(zone, end), `${zone} ${date}`).toBe(date);
+        expect(todayInTimeZone(zone, new Date(end.getTime() + 1)), `${zone} ${date}`).toBe(
+          addDays(date, 1),
+        );
+      }
+    }
   });
 });
