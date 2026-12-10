@@ -83,6 +83,7 @@ Fuente única: `PERMISSIONS` en `packages/shared/src/permissions.ts`. Lo que no 
 | Generar enlace de recuperación (`users.recovery-link`)             |  Sí   | No  |     No     |   No   |
 | Revocar todas las sesiones de un usuario (`users.revoke-sessions`) |  Sí   | No  |     No     |   No   |
 | Desbloquear una cuenta (`users.unlock`)                            |  Sí   | No  |     No     |   No   |
+| Listar supervisores activos (`supervisors.read`)                   |  Sí   | Sí  |     No     |   No   |
 | Ver clientes (`clients.read`)                                      |  Sí   | Sí  |     Sí     |   Sí   |
 | Crear clientes (`clients.create`)                                  |  Sí   | No  |     No     |   No   |
 | Ver empleados (`employees.read`) (1)                               |  Sí   | Sí  |     Sí     |   Sí   |

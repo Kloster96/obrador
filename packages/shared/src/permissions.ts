@@ -22,6 +22,8 @@ export const PERMISSIONS = {
   'users.recovery-link': [ADMIN],
   'users.revoke-sessions': [ADMIN],
   'users.unlock': [ADMIN],
+  // Active SUPERVISORs of the organization (id and names only), to pick one for an employee.
+  'supervisors.read': [ADMIN, HSE],
   // Clients (the companies the contractor works for)
   'clients.read': EVERY_HUMAN_ROLE,
   'clients.create': [ADMIN],

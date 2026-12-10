@@ -103,6 +103,7 @@ Leyenda de permiso: **pública** = sin sesión (protegida por token de un solo u
 | `POST /api/users/:id/recovery-link`                          | `users.recovery-link`        | 200   |
 | `POST /api/users/:id/revoke-sessions`                        | `users.revoke-sessions`      | 200   |
 | `POST /api/users/:id/unlock`                                 | `users.unlock`               | 204   |
+| `GET /api/supervisors`                                       | `supervisors.read`           | 200   |
 | `POST /api/clients`                                          | `clients.create`             | 201   |
 | `GET /api/clients`                                           | `clients.read`               | 200   |
 | `POST /api/employees`                                        | `employees.create`           | 201   |
@@ -303,6 +304,12 @@ Sin body. `200` → `{ "revoked": 2 }`: cantidad de sesiones que **estaban vivas
 #### `POST /api/users/:id/unlock`
 
 Sin body. `204`. Limpia el bloqueo de login del email del usuario. Error: `404`.
+
+### Supervisores
+
+#### `GET /api/supervisors`
+
+Para elegir el supervisor de un empleado (HSE no puede listar usuarios). Solo ADMIN y HSE (`supervisors.read`). Query: `page`, `limit` (ver [paginación](#paginación)); cualquier otro parámetro da `400`. `200` → `{ "data": [{ "id", "firstName", "lastName" }], "meta": { … } }`: solo los usuarios **activos** con rol `SUPERVISOR` de la organización, ordenados por apellido y nombre. No incluye email, rol ni estado.
 
 ### Clientes
 
