@@ -25,6 +25,17 @@ export function normalizeCuil(input: string): string | null {
   return `${prefix}-${body}-${check}`;
 }
 
+/**
+ * The CUIL embeds the DNI: its 8 middle digits are the DNI zero-padded to 8. Both arguments must be
+ * in canonical form (normalizeDni / normalizeCuil).
+ */
+export function dniMatchesCuil(dni: string, cuil: string): boolean {
+  return dni.padStart(8, '0') === cuil.slice(3, 11);
+}
+
+/** Fixed issue message: it never repeats the DNI or the CUIL. */
+export const DNI_CUIL_MISMATCH_MESSAGE = 'must be the DNI contained in the CUIL';
+
 /** DNI stored as digits only (7 or 8), accepting the `12.345.678` spelling. */
 export function normalizeDni(input: string): string | null {
   const trimmed = input.trim();

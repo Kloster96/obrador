@@ -1,6 +1,8 @@
 import type { Logger } from 'pino';
 import {
   buildPageMeta,
+  DNI_CUIL_MISMATCH_MESSAGE,
+  dniMatchesCuil,
   maskCuil,
   maskDni,
   type AuthUser,
@@ -265,6 +267,15 @@ export function createEmployeeService(deps: EmployeeServiceDeps): EmployeeServic
 
     async update(ctx, id, body) {
       const before = await load(ctx, id);
+      // The schema checks DNI and CUIL sent together; one sent alone is checked against the stored
+      // value of the other. Same answer as the schema's, and neither value is echoed. A body that
+      // touches neither is not checked (rows stored before this rule stay editable).
+      const touchesIdentity = body.dni !== undefined || body.cuil !== undefined;
+      if (touchesIdentity && !dniMatchesCuil(body.dni ?? before.dni, body.cuil ?? before.cuil)) {
+        throw new AppError(400, 'VALIDATION_ERROR', 'Los datos enviados no son válidos.', [
+          { location: 'body', path: 'dni', message: DNI_CUIL_MISMATCH_MESSAGE },
+        ]);
+      }
       await assertSupervisor(ctx, body.supervisorId);
       const changed = {
         ...(body.fileNumber !== undefined && body.fileNumber !== before.fileNumber

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   createEmployeeBodySchema,
+  dniMatchesCuil,
   listEmployeesQuerySchema,
   updateEmployeeBodySchema,
 } from '../src/index.js';
@@ -39,6 +40,24 @@ describe('createEmployeeBodySchema', () => {
     expect(createEmployeeBodySchema.safeParse({ ...valid, dni: '123' }).success).toBe(false);
   });
 
+  it('rejects a DNI that is not the number inside the CUIL, without echoing either value', () => {
+    // 27-23456789-1 is a valid CUIL, but its number is 23456789, not 12345678.
+    const result = createEmployeeBodySchema.safeParse({ ...valid, cuil: '27-23456789-1' });
+    expect(result.success).toBe(false);
+    expect(result.error?.issues.map((issue) => issue.path.join('.'))).toEqual(['dni']);
+    const issues = JSON.stringify(result.error?.issues);
+    expect(issues).not.toContain('23456789');
+    expect(issues).not.toContain('12345678');
+  });
+
+  it('accepts a 7-digit DNI against its zero-padded CUIL number', () => {
+    // The DNI 7654321 is padded to 07654321 inside the CUIL.
+    const cuil = '20-07654321-7';
+    expect(createEmployeeBodySchema.safeParse({ ...valid, dni: '7.654.321', cuil }).success).toBe(
+      true,
+    );
+  });
+
   it('rejects impossible dates, a missing field and a non-uuid supervisor', () => {
     for (const bad of [
       { ...valid, hireDate: '2026-02-30' },
@@ -65,6 +84,15 @@ describe('createEmployeeBodySchema', () => {
   });
 });
 
+describe('dniMatchesCuil', () => {
+  it('compares the DNI, zero-padded to 8 digits, with the 8 middle digits of the CUIL', () => {
+    expect(dniMatchesCuil('12345678', '20-12345678-6')).toBe(true);
+    expect(dniMatchesCuil('7654321', '20-07654321-7')).toBe(true);
+    expect(dniMatchesCuil('12345679', '20-12345678-6')).toBe(false);
+    expect(dniMatchesCuil('2345678', '20-12345678-6')).toBe(false);
+  });
+});
+
 describe('updateEmployeeBodySchema', () => {
   it('accepts a partial body, normalizes it and allows unassigning the supervisor', () => {
     expect(updateEmployeeBodySchema.parse({ position: ' Capataz ' })).toEqual({
@@ -74,6 +102,15 @@ describe('updateEmployeeBodySchema', () => {
     expect(updateEmployeeBodySchema.parse({ cuil: '27234567891' })).toEqual({
       cuil: '27-23456789-1',
     });
+  });
+
+  it('rejects a DNI and a CUIL sent together that do not match', () => {
+    expect(
+      updateEmployeeBodySchema.safeParse({ dni: '12345678', cuil: '27234567891' }).success,
+    ).toBe(false);
+    expect(
+      updateEmployeeBodySchema.safeParse({ dni: '23456789', cuil: '27234567891' }).success,
+    ).toBe(true);
   });
 
   it('rejects an empty body and keys that PATCH must never touch', () => {

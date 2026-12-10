@@ -369,14 +369,14 @@ Enmascarado: `"dni": "****5678"`, `"cuil": "**-****5678-*"`, `"personalDataMaske
 | `fileNumber`   | string      | legajo, 1 a 30; único en la organización                                                                                                   |
 | `firstName`    | string      | 1 a 100                                                                                                                                    |
 | `lastName`     | string      | 1 a 100                                                                                                                                    |
-| `dni`          | string      | 7 u 8 dígitos, con o sin puntos (`12.345.678`); se guarda solo con dígitos                                                                 |
+| `dni`          | string      | 7 u 8 dígitos, con o sin puntos (`12.345.678`); se guarda solo con dígitos; tiene que ser el número que está dentro del CUIL               |
 | `cuil`         | string      | con o sin guiones; **se valida el dígito verificador** y el prefijo (20, 23, 24 o 27); se guarda `NN-NNNNNNNN-N`; único en la organización |
 | `category`     | string      | texto libre, 1 a 100 (la categoría depende del convenio: oficial, medio oficial, ayudante, soldador calificado…)                           |
 | `position`     | string      | texto libre, 1 a 100                                                                                                                       |
 | `hireDate`     | string      | fecha `YYYY-MM-DD` (fechas imposibles como `2026-02-30` dan `400`)                                                                         |
 | `supervisorId` | uuid o null | opcional; usuario **activo** con rol `SUPERVISOR` de la organización                                                                       |
 
-Cualquier otro campo (`organizationId`, `active`, `id`, `role`…) da `400`. `201` → `{ "employee": EmployeeDto }` (el alta nace activa). Errores: `400 VALIDATION_ERROR` (los valores enviados, incluidos DNI y CUIL, no se repiten en `details`), `409 EMPLOYEE_FILE_NUMBER_TAKEN`, `409 EMPLOYEE_CUIL_TAKEN`, `422 INVALID_SUPERVISOR`.
+Cualquier otro campo (`organizationId`, `active`, `id`, `role`…) da `400`. `201` → `{ "employee": EmployeeDto }` (el alta nace activa). Errores: `400 VALIDATION_ERROR` (los valores enviados, incluidos DNI y CUIL, no se repiten en `details`; si el DNI no coincide con los 8 dígitos del medio del CUIL, completado con ceros a la izquierda, el detalle es `{ "location": "body", "path": "dni", "message": "must be the DNI contained in the CUIL" }`), `409 EMPLOYEE_FILE_NUMBER_TAKEN`, `409 EMPLOYEE_CUIL_TAKEN`, `422 INVALID_SUPERVISOR`.
 
 #### `GET /api/employees`
 
@@ -388,7 +388,7 @@ Query: `page`, `limit` (ver [paginación](#paginación)), `active` (`true` o `fa
 
 #### `PATCH /api/employees/:id`
 
-Body con al menos uno de: `fileNumber`, `firstName`, `lastName`, `dni`, `cuil`, `category`, `position`, `hireDate`, `supervisorId` (con `null` se quita el supervisor). **No** acepta `active` ni `organizationId`: el estado cambia solo con `deactivate` y `activate`. `200` → `{ "employee": EmployeeDto }`. Errores: `400`, `404`, `409` (legajo o CUIL de otro empleado), `422 INVALID_SUPERVISOR`.
+Body con al menos uno de: `fileNumber`, `firstName`, `lastName`, `dni`, `cuil`, `category`, `position`, `hireDate`, `supervisorId` (con `null` se quita el supervisor). **No** acepta `active` ni `organizationId`: el estado cambia solo con `deactivate` y `activate`. Si mandás solo el DNI o solo el CUIL, se compara con el valor guardado del otro (mismo `400 VALIDATION_ERROR` que en el alta). `200` → `{ "employee": EmployeeDto }`. Errores: `400`, `404`, `409` (legajo o CUIL de otro empleado), `422 INVALID_SUPERVISOR`.
 
 #### `POST /api/employees/:id/deactivate` y `POST /api/employees/:id/activate`
 

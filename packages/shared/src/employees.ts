@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { normalizeCuil, normalizeDni } from './cuil.js';
+import { DNI_CUIL_MISMATCH_MESSAGE, dniMatchesCuil, normalizeCuil, normalizeDni } from './cuil.js';
 import { booleanQuery, paginationQuerySchema, type PageMeta } from './pagination.js';
 
 const nameSchema = z.string().trim().min(1).max(100);
@@ -43,15 +43,32 @@ const employeeFields = {
   supervisorId: z.uuid().nullable().optional(),
 };
 
+/**
+ * DNI and CUIL must describe the same person when both are present. A PATCH that sends only one of
+ * them is checked by the API against the stored value of the other.
+ */
+const checkDniMatchesCuil = (
+  body: { dni?: string | undefined; cuil?: string | undefined },
+  ctx: z.RefinementCtx,
+) => {
+  if (body.dni !== undefined && body.cuil !== undefined && !dniMatchesCuil(body.dni, body.cuil)) {
+    ctx.addIssue({ code: 'custom', path: ['dni'], message: DNI_CUIL_MISMATCH_MESSAGE });
+  }
+};
+
 /** Strict: unknown keys (organizationId, active, id, role...) are rejected, not ignored. */
-export const createEmployeeBodySchema = z.object(employeeFields).strict();
+export const createEmployeeBodySchema = z
+  .object(employeeFields)
+  .strict()
+  .superRefine(checkDniMatchesCuil);
 
 /** `active` is not here on purpose: it only changes through /deactivate and /activate. */
 export const updateEmployeeBodySchema = z
   .object(employeeFields)
   .partial()
   .strict()
-  .refine((body) => Object.keys(body).length > 0, 'at least one field is required');
+  .refine((body) => Object.keys(body).length > 0, 'at least one field is required')
+  .superRefine(checkDniMatchesCuil);
 
 export const listEmployeesQuerySchema = paginationQuerySchema
   .extend({

@@ -39,7 +39,7 @@ describe('POST /api/employees', () => {
 
   it('creates an active employee, normalizing DNI and CUIL, and audits it without DNI or CUIL', async () => {
     const { app, admin, supervisor, auth } = await setup();
-    const cuil = nextCuil();
+    const cuil = '20-12345678-6';
 
     const res = await request(app)
       .post('/api/employees')
@@ -108,6 +108,26 @@ describe('POST /api/employees', () => {
     expect(await db.employee.count()).toBe(0);
   });
 
+  it('rejects a DNI that is not the one inside the CUIL (400, values never echoed)', async () => {
+    const { app, auth } = await setup();
+    const cuil = nextCuil();
+    const otherDni = dniOfCuil(nextCuil());
+
+    const res = await request(app)
+      .post('/api/employees')
+      .set(auth)
+      .send(newBody({ cuil, dni: otherDni }));
+
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('VALIDATION_ERROR');
+    expect(res.body.error.details).toEqual([
+      { location: 'body', path: 'dni', message: 'must be the DNI contained in the CUIL' },
+    ]);
+    expect(JSON.stringify(res.body)).not.toContain(otherDni);
+    expect(JSON.stringify(res.body)).not.toContain(dniOfCuil(cuil));
+    expect(await db.employee.count()).toBe(0);
+  });
+
   it('answers 409 for a duplicate file number and for a duplicate CUIL, with distinct codes', async () => {
     const { app, auth } = await setup();
     const first = newBody();
@@ -123,7 +143,7 @@ describe('POST /api/employees', () => {
     const sameCuil = await request(app)
       .post('/api/employees')
       .set(auth)
-      .send(newBody({ cuil: first.cuil.replaceAll('-', '') }));
+      .send(newBody({ cuil: first.cuil.replaceAll('-', ''), dni: first.dni }));
     expect(sameCuil.status).toBe(409);
     expect(sameCuil.body.error.code).toBe('EMPLOYEE_CUIL_TAKEN');
     expect(JSON.stringify(sameCuil.body)).not.toContain(first.cuil);
@@ -227,6 +247,45 @@ describe('PATCH /api/employees/:id', () => {
     expect(await db.auditLog.count({ where: { action: 'EMPLOYEE_UPDATED' } })).toBe(2);
   });
 
+  it('checks a DNI or a CUIL sent alone against the stored value of the other', async () => {
+    const { app, auth, id } = await created();
+    const stored = await db.employee.findUniqueOrThrow({ where: { id } });
+    const foreignCuil = nextCuil();
+
+    for (const bad of [{ dni: dniOfCuil(foreignCuil) }, { cuil: foreignCuil }]) {
+      const res = await request(app).patch(`/api/employees/${id}`).set(auth).send(bad);
+      expect(res.status, JSON.stringify(bad)).toBe(400);
+      expect(res.body.error.code).toBe('VALIDATION_ERROR');
+      expect(res.body.error.details).toEqual([
+        { location: 'body', path: 'dni', message: 'must be the DNI contained in the CUIL' },
+      ]);
+      expect(JSON.stringify(res.body)).not.toContain(dniOfCuil(foreignCuil));
+      expect(JSON.stringify(res.body)).not.toContain(stored.dni);
+    }
+    expect(await db.employee.findUniqueOrThrow({ where: { id } })).toMatchObject({
+      dni: stored.dni,
+      cuil: stored.cuil,
+    });
+
+    // Resending the stored DNI alone is fine.
+    await request(app)
+      .patch(`/api/employees/${id}`)
+      .set(auth)
+      .send({ dni: stored.dni })
+      .expect(200);
+  });
+
+  it('does not block other fields of an employee stored before the DNI/CUIL rule', async () => {
+    const { app, auth, id } = await created();
+    await db.employee.update({ where: { id }, data: { dni: dniOfCuil(nextCuil()) } });
+
+    await request(app)
+      .patch(`/api/employees/${id}`)
+      .set(auth)
+      .send({ position: 'Capataz' })
+      .expect(200);
+  });
+
   it('rejects active, organizationId, an empty body and an invalid supervisor', async () => {
     const { app, admin, auth, id } = await created();
     for (const [bad, status] of [
@@ -256,7 +315,7 @@ describe('PATCH /api/employees/:id', () => {
     const cuil = await request(app)
       .patch(`/api/employees/${id}`)
       .set(auth)
-      .send({ cuil: other.cuil });
+      .send({ cuil: other.cuil, dni: other.dni });
     expect(cuil.status).toBe(409);
     expect(cuil.body.error.code).toBe('EMPLOYEE_CUIL_TAKEN');
     // Keeping its own values is not a conflict.
