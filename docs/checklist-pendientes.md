@@ -61,6 +61,13 @@ Hallazgos de la revisión de los arreglos (`9baf235..HEAD`). Ninguno es CRITICAL
   - `findStaleExceptions` acepta como válidos campos del lado lista, que nunca suprimen nada.
   - El comentario de `composite-foreign-keys.test.ts` dice que la FK del creador no se puede aislar con un test de comportamiento, pero el tercer test sí la aísla.
 
+## Deuda de la revisión de la Fase 2 (tandas 1 y 2)
+
+- [ ] **`hireDate` no tiene un rango razonable.** Hoy acepta cualquier fecha válida (`1900-01-01`, `2999-12-31`). Definir un rango (por ejemplo, no más de N días en el futuro y no antes de una fecha mínima) y validarlo en el esquema compartido.
+- [ ] **`explainReplicaRoleFailure` reescribe cualquier error "permission denied"**, no solo el de `session_replication_role`. Si otro permiso falla en esa conexión, el mensaje engaña. Arreglo: mirar también que el error mencione `session_replication_role` (o el código SQL del intento de `SET`).
+- [ ] **Los nombres de los empleados (`firstName`, `lastName`) quedan en las instantáneas de auditoría.** Son datos personales; hoy los cubre la retención del supuesto 10, pero hay que revisarlo (por ejemplo, guardar solo el id del empleado y los campos de negocio que cambiaron).
+- [ ] **Carrera entre asignar un supervisor y desactivarlo.** El `PATCH` de un empleado valida al supervisor con una lectura y escribe después; si en el medio ese usuario se desactiva o cambia de rol (y su transacción ya desasignó a sus empleados), el empleado puede quedar apuntando a un usuario que ya no es SUPERVISOR activo. La clave compuesta no lo impide (solo garantiza la organización). La ventana es chica y el listado de empleados sin supervisor no lo muestra; opciones: bloquear la fila del usuario al asignar (requiere SQL crudo, otra excepción) o revalidar después de escribir.
+
 ## Fase 4
 
 - [ ] **PRIORIDAD ALTA: el supervisor con mala señal (respuesta de refresh perdida).**
