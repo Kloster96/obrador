@@ -48,7 +48,7 @@ npm run create-admin -w @obrador/api -- --org-name "Montajes del Sur S.R.L." --c
   --email admin@example.com --first-name Mariana --last-name Quiroga
 ```
 
-El CUIT se acepta con o sin guiones (`30-12345678-1` o `30123456781`) y se guarda siempre como `30-12345678-1`; se valida su dígito verificador (si te equivocás en un dígito, el script lo rechaza y no crea nada); es único, así que repetir el CUIT agrega otro ADMIN a la misma organización. Las migraciones llevan a ese formato los CUIT guardados antes con otras grafías (por ejemplo `30-123456789`); si dos organizaciones quedarían con el mismo CUIT, o un valor no es un CUIT, la migración se corta con un mensaje que nombra los ids de esas organizaciones para que lo resuelvas a mano. El enlace de invitación (72 h, un solo uso) se abre en el navegador para elegir la contraseña. Los mails de invitación y de recuperación de contraseña se pueden leer en Mailpit: <http://localhost:8025>.
+El CUIT se acepta con o sin guiones (`30-12345678-1` o `30123456781`) y se guarda siempre como `30-12345678-1`; es único, así que repetir el CUIT agrega otro ADMIN a la misma organización (también si esa organización se guardó antes de la regla del dígito, por ejemplo con `30-12345678-9`: es la vía de recuperación si todos sus ADMIN quedan bloqueados). Para crear una organización NUEVA se valida el dígito verificador: si te equivocás en un dígito, el script lo rechaza y no crea nada. Las migraciones llevan a ese formato los CUIT guardados antes con otras grafías (por ejemplo `30-123456789`); si dos organizaciones quedarían con el mismo CUIT, o un valor no es un CUIT, la migración se corta con un mensaje que nombra los ids de esas organizaciones para que lo resuelvas a mano. El enlace de invitación (72 h, un solo uso) se abre en el navegador para elegir la contraseña. Los mails de invitación y de recuperación de contraseña se pueden leer en Mailpit: <http://localhost:8025>.
 
 > `LOGIN_THROTTLE_SECRET` es obligatorio. Si tu `.env` es anterior a la Fase 1, agregalo (`openssl rand -hex 32`); ver [docs/checklist-pendientes.md](docs/checklist-pendientes.md).
 
@@ -65,7 +65,8 @@ El CUIT se acepta con o sin guiones (`30-12345678-1` o `30123456781`) y se guard
 | `SMTP_SECURE`             | No               | `false`                            | TLS implícito (puerto 465). En producción tiene que estar esta o `SMTP_REQUIRE_TLS=true`.             |
 | `SMTP_REQUIRE_TLS`        | No               | `false`                            | Exige STARTTLS (puerto 587).                                                                          |
 | `SMTP_USER` / `SMTP_PASS` | No (secreto)     | —                                  | Credenciales del relay SMTP; las dos juntas o ninguna.                                                |
-| `REQUEST_TIMEOUT_MS`      | No               | `30000`                            | Tiempo máximo de un request.                                                                          |
+| `REQUEST_TIMEOUT_MS`      | No               | `30000`                            | Tiempo máximo de un request (las rutas de carga de archivos tienen 120 s).                            |
+| `S3_PUBLIC_ENDPOINT`      | No               | el valor de `S3_ENDPOINT`          | Host al que apuntan las URLs firmadas de descarga (en producción, el host público detrás de Caddy).   |
 
 Para ver si quedó todo sano:
 
@@ -99,12 +100,12 @@ Todo escucha solo en `127.0.0.1`.
 npm run format:check
 npm run lint
 npm run typecheck
-npm test                                 # necesita Postgres levantado y DATABASE_URL en .env
+npm test                                 # necesita Postgres y RustFS levantados y DATABASE_URL y S3_* en .env
 npm run test:coverage -w @obrador/api    # con cobertura
 npm run build
 ```
 
-Los tests de la API usan una base **aparte**, `obrador_test`: el setup global la crea (si el usuario puede crear bases) y le aplica las migraciones. Nunca corren contra la base de desarrollo `obrador`.
+Los tests de la API usan una base **aparte**, `obrador_test`: el setup global la crea (si el usuario puede crear bases) y le aplica las migraciones. Nunca corren contra la base de desarrollo `obrador`. Un test de integración (`test/storage/s3-storage.test.ts`) habla con el **RustFS real** de Docker Compose (sube, firma, descarga y borra un objeto, creando el bucket si no existe): si el storage no está levantado o faltan las variables `S3_*`, **falla** en vez de saltearse. El resto de los tests usa un storage en memoria.
 
 ## Documentación
 
@@ -112,7 +113,7 @@ Los tests de la API usan una base **aparte**, `obrador_test`: el setup global la
 
 ## CI
 
-GitHub Actions corre dos jobs en cada push y pull request: `verify` (lint, typecheck, tests con Postgres como service, build y `npm audit --audit-level=high`) y `gitleaks` (busca secretos en todo el historial).
+GitHub Actions corre dos jobs en cada push y pull request: `verify` (lint, typecheck, tests con Postgres y RustFS como services, build y `npm audit --audit-level=high`) y `gitleaks` (busca secretos en todo el historial).
 
 > Por qué gitleaks corre como CLI y no con `gitleaks-action`: la acción arma un rango de commits `antes..después` a partir del evento del push, y en el primer push de una rama ese "antes" no existe (`0000…`), así que `git log` fallaba y escaneaba 0 bytes. El CLI, fijado en la versión 8.24.3 y con checksum verificado, escanea el historial completo y no depende del evento.
 

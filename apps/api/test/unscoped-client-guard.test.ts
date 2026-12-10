@@ -53,4 +53,11 @@ describe('unscoped Prisma client guard', () => {
       expect(existing.has(entry)).toBe(true);
     }
   });
+
+  it('keeps the expiry job out of the allowlist: it only gets injected functions', () => {
+    // server.ts injects listOrganizations() and scopeFor(); the job never imports the client.
+    const file = 'documents/expiry-job.ts';
+    expect(ALLOWLIST.has(file)).toBe(false);
+    expect(readFileSync(join(srcDir, file), 'utf8')).not.toMatch(FORBIDDEN_IMPORT);
+  });
 });

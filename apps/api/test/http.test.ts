@@ -6,6 +6,12 @@ import { buildPageMeta, paginationQuerySchema } from '@obrador/shared';
 import { createApp } from '../src/app.js';
 import { createLogger } from '../src/config/logger.js';
 import { AppError } from '../src/http/errors.js';
+import {
+  extendRequestTimeout,
+  nodeServerTimeouts,
+  UPLOAD_REQUEST_TIMEOUT_MS,
+} from '../src/http/request-timeout.js';
+import { S3_REQUEST_TIMEOUT_MS } from '../src/storage/s3-storage.js';
 import { validate } from '../src/http/validate.js';
 
 const WEB_ORIGIN = 'http://localhost:5173';
@@ -63,6 +69,16 @@ function buildApp(options: { requestTimeoutMs?: number } = {}) {
         throw new Error('async failure hunter2');
       });
       app.get('/slow', (_req, res) => {
+        setTimeout(() => {
+          if (!res.writableEnded) res.json({ ok: true });
+        }, 300);
+      });
+      app.get('/slow-but-allowed', extendRequestTimeout(2_000), (_req, res) => {
+        setTimeout(() => {
+          if (!res.writableEnded) res.json({ ok: true });
+        }, 300);
+      });
+      app.get('/still-too-slow', extendRequestTimeout(100), (_req, res) => {
         setTimeout(() => {
           if (!res.writableEnded) res.json({ ok: true });
         }, 300);
@@ -374,5 +390,31 @@ describe('request timeout', () => {
     const res = await request(buildApp({ requestTimeoutMs: 5000 }).app).get('/health');
 
     expect(res.status).toBe(200);
+  });
+
+  it('lets a route ask for a longer limit (uploads), and only that route', async () => {
+    const { app } = buildApp({ requestTimeoutMs: 50 });
+    expect((await request(app).get('/slow-but-allowed')).status).toBe(200);
+    expect((await request(app).get('/slow')).status).toBe(503);
+  });
+
+  it('still cuts a route that outlives its longer limit', async () => {
+    const res = await request(buildApp({ requestTimeoutMs: 50 }).app).get('/still-too-slow');
+    expect(res.status).toBe(503);
+    expect(res.body.error.code).toBe('REQUEST_TIMEOUT');
+  });
+
+  it('sets the Node server limit to the longest route limit (uploads), headers stay short', () => {
+    expect(nodeServerTimeouts(30_000)).toEqual({
+      requestTimeout: UPLOAD_REQUEST_TIMEOUT_MS,
+      headersTimeout: 15_000,
+    });
+    expect(nodeServerTimeouts(200_000).requestTimeout).toBe(200_000);
+    expect(nodeServerTimeouts(5_000).headersTimeout).toBe(5_000);
+  });
+
+  it('gives uploads 120 s, and the storage gives up on a hung put well before that', () => {
+    expect(UPLOAD_REQUEST_TIMEOUT_MS).toBe(120_000);
+    expect(S3_REQUEST_TIMEOUT_MS).toBeLessThan(UPLOAD_REQUEST_TIMEOUT_MS);
   });
 });

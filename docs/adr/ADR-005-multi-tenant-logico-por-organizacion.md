@@ -34,7 +34,7 @@ Obrador lo usan varias contratistas (organizaciones) sobre la misma instalación
 El cliente aislado protege las consultas, pero no impide que una fila hija quede apuntando a un padre de **otra** organización (un bug, un script, un `UPDATE` a mano). Por eso la **base de datos** también lo garantiza:
 
 - Cada tabla con dueño de organización que otras tablas referencian declara `@@unique([id, organizationId])`: hoy `User`, `Client`, `Employee` y `DocumentType` (`ClientRequirement` también la declara, por convención, aunque todavía ninguna tabla la referencia).
-- Toda relación hacia una tabla con dueño de organización es una **clave foránea compuesta**: `fields: [userId, organizationId], references: [id, organizationId]`. Postgres rechaza una fila cuyo `organizationId` no coincida con el del padre. Hoy: `RefreshToken.userId`, `UserToken.userId` y `UserToken.createdById` (migración `20261209120000_composite_org_foreign_keys`), `Employee.supervisorId` → `User` (migración `20261209150000_employee`), y `ClientRequirement.clientId` → `Client` y `ClientRequirement.documentTypeId` → `DocumentType` (migración `20261209170000_client_requirement`).
+- Toda relación hacia una tabla con dueño de organización es una **clave foránea compuesta**: `fields: [userId, organizationId], references: [id, organizationId]`. Postgres rechaza una fila cuyo `organizationId` no coincida con el del padre. Hoy: `RefreshToken.userId`, `UserToken.userId` y `UserToken.createdById` (migración `20261209120000_composite_org_foreign_keys`), `Employee.supervisorId` → `User` (migración `20261209150000_employee`), `ClientRequirement.clientId` → `Client` y `ClientRequirement.documentTypeId` → `DocumentType` (migración `20261209170000_client_requirement`), y las de `EmployeeDocument` y `CompanyDocument` hacia el empleado, el tipo y los usuarios que cargaron y revisaron (`uploadedById`, `reviewedById`; migración `20261210040000_documents`). Un documento nunca se borra, así que todas son `Restrict`.
 - Las claves a `Organization` siguen siendo simples: es la raíz y no tiene `organizationId`.
 - Las claves opcionales (`createdById`) usan el `MATCH SIMPLE` por defecto de Postgres: con el valor en `NULL` no se chequea nada, y es lo buscado. Su `onDelete` es `Restrict` y no `SetNull`, porque `SET NULL` intentaría anular también `organizationId` (obligatorio); los usuarios nunca se borran.
 - Todas las claves compuestas usan `onUpdate: Restrict` (las tres primeras desde la migración `20261209130000_composite_fk_on_update_restrict`; las de la Fase 2 nacen así): con `CASCADE`, mover un padre a otra organización arrastraba a sus hijas en silencio; ahora la base rechaza el cambio mientras haya filas apuntándolo. `Employee.supervisorId` es opcional, así que usa `onDelete: Restrict` por el mismo motivo que `createdById`.
@@ -55,7 +55,7 @@ Con relaciones reales en el esquema se revisó si convenía soportar `include`, 
 
 ### Allowlist del cliente sin aislar
 
-`test/unscoped-client-guard.test.ts` falla si un archivo fuera de la lista importa `db/client` o el cliente generado. Sumar un archivo ahí es una decisión de seguridad que se ve en la revisión. Hoy: lecturas por email o token antes de conocer la organización (login, recuperación, aceptar invitación), el contador de bloqueo (`LoginThrottle`, sin organización), filas de auditoría sin organización, `create-admin`, la raíz de composición y, por la excepción de abajo, el guard del último ADMIN.
+`test/unscoped-client-guard.test.ts` falla si un archivo fuera de la lista importa `db/client` o el cliente generado. Sumar un archivo ahí es una decisión de seguridad que se ve en la revisión. Hoy: lecturas por email o token antes de conocer la organización (login, recuperación, aceptar invitación), el contador de bloqueo (`LoginThrottle`, sin organización), filas de auditoría sin organización, `create-admin`, la raíz de composición y, por la excepción de abajo, el guard del último ADMIN. Nada más: un proceso que tiene que recorrer todas las organizaciones (como el job de vencimientos) **no** entra a la lista, recibe funciones inyectadas desde la raíz de composición (ver abajo).
 
 ## Alternativas
 
@@ -83,15 +83,24 @@ La regla "la organización conserva al menos un ADMIN activo" no se puede cumpli
 
 Además, `test/unscoped-client-guard.test.ts` lista el módulo en la allowlist con un comentario, y los tests de concurrencia (`Promise.all` contra la base real) prueban que de dos operaciones simultáneas exactamente una tiene éxito y la otra recibe `409 CONFLICT`.
 
-**Desasignar empleados en la misma transacción.** Cuando un SUPERVISOR se desactiva o cambia de rol, sus empleados quedan sin supervisor (`docs/reglas-de-negocio.md`, supuesto 17). Para que ese cambio y la desactivación (o el cambio de rol) se confirmen juntos, el escritor que el guard le pasa a `apply` también ofrece `unassignSupervisedEmployees()`: un `updateManyAndReturn` de Prisma (no SQL crudo) sobre `Employee` con `"organizationId"` explícito, igual que el resto de lo que corre en la transacción. _Vigila:_ `test/users/supervisor-lifecycle.test.ts` (incluye que nunca toca empleados de otra organización).
+**Desasignar empleados en la misma transacción.** Cuando un SUPERVISOR se desactiva o cambia de rol, sus empleados quedan sin supervisor (`docs/reglas-de-negocio.md`, supuesto 17). Para que ese cambio y la desactivación (o el cambio de rol) se confirmen juntos, el escritor que el guard le pasa a `apply` también ofrece `unassignSupervisedEmployees()`: un `updateManyAndReturn` de Prisma (no SQL crudo) sobre `Employee` con `"organizationId"` explícito, igual que el resto de lo que corre en la transacción. _Vigilan:_ `test/accounts/last-admin-guard.test.ts` ("org A's guard never unassigns the employees supervised by a user of org B", que llama al guard directo, sin pasar por el `load()` del servicio que respondería 404 antes, y por eso es el que detecta si se borra el `organizationId` del `where`) y `test/users/supervisor-lifecycle.test.ts` (el flujo completo).
 
 **No agregar otras consultas crudas a ese módulo.** Cualquier otra necesidad de SQL crudo es una nueva excepción y requiere su propio ADR.
+
+## Procesos que recorren todas las organizaciones: funciones inyectadas, sin excepción
+
+El job que pasa los documentos vencidos a `EXPIRED` (`apps/api/src/documents/expiry-job.ts`) tiene que recorrer **todas** las organizaciones y no hay request (ni organización) que lo origine. **No** es una excepción a la regla: el archivo no importa el cliente sin aislar ni está en la allowlist. La raíz de composición (`server.ts`, que ya está en la lista) le inyecta dos funciones:
+
+- `listOrganizations()`: `prisma.organization.findMany({ select: { id: true, timezone: true } })`. Solo el id y la zona horaria, ningún dato de negocio ni personal.
+- `scopeFor(organizationId)`: `scopedPrisma(prisma, organizationId)`, el cliente aislado de una organización.
+
+Todo lo que el job hace sobre documentos (los `updateMany` de empleados y de la empresa) corre con `scopeFor(...)`. Así el job es código de negocio común: el guard normal lo cubre como a cualquier otro archivo y no hace falta un escaneo de texto especial. _Vigilan:_ `test/unscoped-client-guard.test.ts` ("keeps the expiry job out of the allowlist") y `test/documents/expiry-job.test.ts`, que inyecta las funciones (reales o falsas) y prueba la independencia entre organizaciones y que la falla de una no frena a las otras. Un proceso futuro del mismo tipo sigue el mismo patrón.
 
 ## Consecuencias
 
 - Los endpoints de negocio nuevos son seguros por defecto: usan `req.db` y no pueden mezclar organizaciones.
 - Olvidarse del aislamiento falla fuerte (error o test rojo), no en silencio.
 - Una fila hija de otra organización que su padre es imposible en la base, no solo en el código; una relación nueva sin clave compuesta hace fallar el test del esquema.
-- Hay tres lugares donde el código mira más allá de una organización (lookups previos al login, auditoría sin organización, create-admin); están en la allowlist y se revisan.
-- La excepción del último ADMIN agrega una superficie de SQL crudo, mínima y con tres condiciones vigiladas por tests.
+- Hay pocos lugares donde el código mira más allá de una organización (lookups previos al login, el contador de bloqueo, auditoría sin organización, create-admin y la raíz de composición, que además le arma al job de vencimientos la lista de organizaciones); están en la allowlist y se revisan.
+- La excepción del último ADMIN agrega una superficie de SQL crudo, mínima y con tres condiciones vigiladas por tests. Es la **única** excepción.
 - Si el producto crece, RLS puede sumarse como segunda capa sin cambiar el código de negocio.

@@ -33,6 +33,20 @@ enum DocumentScope {
   COMPANY
 }
 
+/// Where an uploaded document is in its life (review and expiry endpoints: phase 2, tanda 4).
+enum DocumentStatus {
+  PENDING_REVIEW
+  APPROVED
+  REJECTED
+  EXPIRED
+}
+
+/// Only the result of a medical check is stored, never a diagnosis (docs/reglas-de-negocio.md, 12).
+enum MedicalResult {
+  FIT
+  UNFIT
+}
+
 enum UserTokenType {
   INVITE
   PASSWORD_RESET
@@ -56,6 +70,8 @@ model Organization {
   employees          Employee[]
   documentTypes      DocumentType[]
   clientRequirements ClientRequirement[]
+  employeeDocuments  EmployeeDocument[]
+  companyDocuments   CompanyDocument[]
 }
 
 /// Users are never deleted, only deactivated (isActive = false).
@@ -74,11 +90,15 @@ model User {
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
-  organization        Organization   @relation(fields: [organizationId], references: [id])
-  refreshTokens       RefreshToken[]
-  userTokens          UserToken[]    @relation("TokenOwner")
-  createdTokens       UserToken[]    @relation("TokenCreator")
-  supervisedEmployees Employee[]     @relation("EmployeeSupervisor")
+  organization              Organization       @relation(fields: [organizationId], references: [id])
+  refreshTokens             RefreshToken[]
+  userTokens                UserToken[]        @relation("TokenOwner")
+  createdTokens             UserToken[]        @relation("TokenCreator")
+  supervisedEmployees       Employee[]         @relation("EmployeeSupervisor")
+  uploadedEmployeeDocuments EmployeeDocument[] @relation("EmployeeDocumentUploader")
+  reviewedEmployeeDocuments EmployeeDocument[] @relation("EmployeeDocumentReviewer")
+  uploadedCompanyDocuments  CompanyDocument[]  @relation("CompanyDocumentUploader")
+  reviewedCompanyDocuments  CompanyDocument[]  @relation("CompanyDocumentReviewer")
 
   /// Target of the composite foreign keys of org-owned child tables (ADR-005).
   @@unique([id, organizationId])
@@ -130,8 +150,9 @@ model Employee {
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
-  organization Organization @relation(fields: [organizationId], references: [id])
-  supervisor   User?        @relation("EmployeeSupervisor", fields: [supervisorId, organizationId], references: [id, organizationId], onDelete: Restrict, onUpdate: Restrict)
+  organization Organization       @relation(fields: [organizationId], references: [id])
+  supervisor   User?              @relation("EmployeeSupervisor", fields: [supervisorId, organizationId], references: [id, organizationId], onDelete: Restrict, onUpdate: Restrict)
+  documents    EmployeeDocument[]
 
   /// Target of the composite foreign keys of org-owned child tables (ADR-005).
   @@unique([id, organizationId])
@@ -163,8 +184,10 @@ model DocumentType {
   createdAt           DateTime      @default(now())
   updatedAt           DateTime      @updatedAt
 
-  organization Organization        @relation(fields: [organizationId], references: [id])
-  requiredBy   ClientRequirement[]
+  organization      Organization        @relation(fields: [organizationId], references: [id])
+  requiredBy        ClientRequirement[]
+  employeeDocuments EmployeeDocument[]
+  companyDocuments  CompanyDocument[]
 
   /// Target of the composite foreign keys of org-owned child tables (ADR-005).
   @@unique([id, organizationId])
@@ -190,6 +213,86 @@ model ClientRequirement {
   @@unique([clientId, documentTypeId])
   @@index([organizationId])
   @@index([documentTypeId])
+}
+
+/// A document of one employee. Rows are never deleted (history). Medical documents carry no file:
+/// fileKey, mimeType, sizeBytes and sha256 stay NULL and only `medicalResult` and the dates matter.
+/// fileKey is the object key `{organizationId}/{uuid}`: never exposed, never built from a filename.
+model EmployeeDocument {
+  id              String         @id @default(uuid()) @db.Uuid
+  organizationId  String         @db.Uuid
+  employeeId      String         @db.Uuid
+  documentTypeId  String         @db.Uuid
+  /// Unique, NULL for medical documents (Postgres allows many NULLs in a unique index).
+  fileKey         String?        @unique
+  /// The type DETECTED from the bytes, never the one the client declared.
+  mimeType        String?
+  sizeBytes       Int?
+  /// SHA-256 (hex) of the file, computed by the server.
+  sha256          String?
+  issueDate       DateTime       @db.Date
+  expiryDate      DateTime       @db.Date
+  medicalResult   MedicalResult?
+  status          DocumentStatus @default(PENDING_REVIEW)
+  uploadedById    String         @db.Uuid
+  reviewedById    String?        @db.Uuid
+  reviewedAt      DateTime?
+  rejectionReason String?
+  /// Optional client-generated UUID (Idempotency-Key header): a retried upload returns this row.
+  idempotencyKey  String?        @db.Uuid
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  employee     Employee     @relation(fields: [employeeId, organizationId], references: [id, organizationId], onUpdate: Restrict)
+  documentType DocumentType @relation(fields: [documentTypeId, organizationId], references: [id, organizationId], onUpdate: Restrict)
+  uploadedBy   User         @relation("EmployeeDocumentUploader", fields: [uploadedById, organizationId], references: [id, organizationId], onUpdate: Restrict)
+  /// Optional: with a NULL reviewedById Postgres (MATCH SIMPLE) skips the check, on purpose.
+  reviewedBy   User?        @relation("EmployeeDocumentReviewer", fields: [reviewedById, organizationId], references: [id, organizationId], onDelete: Restrict, onUpdate: Restrict)
+
+  /// Target of the composite foreign keys of org-owned child tables (ADR-005).
+  @@unique([id, organizationId])
+  /// One key per organization AND uploader; rows without a key (NULL) never collide.
+  @@unique([organizationId, uploadedById, idempotencyKey])
+  @@index([organizationId, status])
+  @@index([employeeId, documentTypeId])
+  @@index([expiryDate])
+}
+
+/// A document of the contractor company itself (insurance, ART...). Same rules as EmployeeDocument
+/// without the employee and without medical results.
+model CompanyDocument {
+  id              String         @id @default(uuid()) @db.Uuid
+  organizationId  String         @db.Uuid
+  documentTypeId  String         @db.Uuid
+  fileKey         String?        @unique
+  mimeType        String?
+  sizeBytes       Int?
+  sha256          String?
+  issueDate       DateTime       @db.Date
+  expiryDate      DateTime       @db.Date
+  status          DocumentStatus @default(PENDING_REVIEW)
+  uploadedById    String         @db.Uuid
+  reviewedById    String?        @db.Uuid
+  reviewedAt      DateTime?
+  rejectionReason String?
+  /// Optional client-generated UUID (Idempotency-Key header): a retried upload returns this row.
+  idempotencyKey  String?        @db.Uuid
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  documentType DocumentType @relation(fields: [documentTypeId, organizationId], references: [id, organizationId], onUpdate: Restrict)
+  uploadedBy   User         @relation("CompanyDocumentUploader", fields: [uploadedById, organizationId], references: [id, organizationId], onUpdate: Restrict)
+  reviewedBy   User?        @relation("CompanyDocumentReviewer", fields: [reviewedById, organizationId], references: [id, organizationId], onDelete: Restrict, onUpdate: Restrict)
+
+  /// Target of the composite foreign keys of org-owned child tables (ADR-005).
+  @@unique([id, organizationId])
+  /// One key per organization AND uploader; rows without a key (NULL) never collide.
+  @@unique([organizationId, uploadedById, idempotencyKey])
+  @@index([organizationId, status])
+  @@index([documentTypeId])
+  @@index([expiryDate])
 }
 
 /// Failed-login counter and lock, keyed by HMAC-SHA256(LOGIN_THROTTLE_SECRET, normalized email) so

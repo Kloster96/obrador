@@ -14,8 +14,9 @@ Este documento describe qué protege el sistema hoy (Fases 0 y 1), cómo se veri
 6. [Sesiones](#sesiones)
 7. [Trade-offs y límites conocidos](#trade-offs-y-límites-conocidos)
 8. [Auditoría best-effort](#auditoría-best-effort-qué-escrituras-pueden-faltar)
-9. [Fuera de alcance](#fuera-de-alcance)
-10. [Política de retención (supuesto a validar)](#política-de-retención-supuesto-a-validar)
+9. [Archivos: subida, almacenamiento y descarga](#archivos-subida-almacenamiento-y-descarga)
+10. [Fuera de alcance](#fuera-de-alcance)
+11. [Política de retención (supuesto a validar)](#política-de-retención-supuesto-a-validar)
 
 ## Modelo de amenazas (STRIDE)
 
@@ -36,7 +37,13 @@ Modelo simple, por componente. **S**poofing (suplantación), **T**ampering (alte
 | **Email / mailer**              | I: contraseñas por mail, HTML inyectado desde nombres                     | solo enlaces de un solo uso; `escapeHtml` en las plantillas; tokens guardados hasheados                                               |
 |                                 | S: enlace de invitación/recuperación interceptado                         | un solo uso, vence (72 h / 30 min), emitir uno nuevo invalida el anterior                                                             |
 | **Script `create-admin`**       | E: crear un ADMIN sin control                                             | solo se ejecuta con acceso al servidor y a `.env`; imprime el enlace una vez y no guarda el token en claro (no escribe en `AuditLog`) |
-| **Storage (RustFS/S3)**         | _Futuro_: acceso a archivos de otra organización, malware subido          | bucket privado, URLs firmadas, validación por contenido                                                                               |
+| **Storage (RustFS/S3)**         | S: usar una URL firmada ajena o vencida                                   | URL de 5 min generada solo tras `requireAuth` + permiso + alcance; nada de URLs públicas                                              |
+|                                 | T: subir un ejecutable disfrazado de PDF, pisar un archivo ajeno          | tipo por magic bytes (se ignora nombre y mimetype), clave `{organizationId}/{uuid}` generada por el servidor, SHA-256 guardado        |
+|                                 | R: "yo no bajé ese documento"                                             | cada URL emitida deja una fila en `AuditLog` antes de entregarse; si la auditoría falla, no hay URL                                   |
+|                                 | I: listar el bucket, adivinar claves, URL reenviada                       | bucket privado sin política pública, claves UUID, vencimiento de 5 min, descarga forzada (`attachment`), VIEWER sin descarga          |
+|                                 | D: archivos enormes o ráfagas de cargas                                   | 10 MB, un archivo por request, memoria acotada, rate limit por usuario, multer solo en las rutas de carga y después de autenticar     |
+|                                 | E: un SUPERVISOR ve la cuadrilla de otro                                  | regla de cuadrilla en el servicio (404) también en el historial y la descarga                                                         |
+|                                 | Malware dentro de un PDF válido                                           | **no cubierto** (ClamAV queda fuera de alcance); ver la sección de archivos                                                           |
 | **n8n / webhooks**              | _Futuro (Fase 6)_: webhook falsificado o repetido                         | HMAC-SHA256 + `eventId` idempotente; API key con rol `SERVICE`                                                                        |
 
 ## Controles implementados
@@ -63,6 +70,8 @@ Mapeo a **OWASP Top 10 (2021)** y áreas de **ASVS nivel 1**.
 | Privacidad de respuestas (V8)         | Las respuestas no incluyen hashes ni secretos; auditoría sin datos sensibles                                                | `test/users/security.test.ts`                                                                                                 |
 | Minimización de datos personales (V8) | DNI y CUIL enmascarados en listados y para SUPERVISOR/VIEWER; fuera de logs (pino) y de la auditoría (allowlist)            | `test/employees/visibility.test.ts`, `test/logger.test.ts`, `test/employees/employees.test.ts`                                |
 | A01 Acceso a nivel de objeto (V4)     | SUPERVISOR solo ve a sus empleados asignados; el resto responde 404 (no 403); regla central en el servicio                  | `test/employees/visibility.test.ts`, `test/employees/isolation.test.ts`                                                       |
+| A04/A08 Archivos subidos (V12)        | Solo PDF/JPG/PNG por magic bytes (415 si no), 10 MB (413), tipo detectado guardado, SHA-256, clave UUID, bucket privado     | `test/files/file-validation.test.ts`, `test/documents/employee-upload.test.ts`, `test/storage/s3-storage.test.ts`             |
+| A01 Descarga de archivos (V4, V12)    | URL firmada de 5 min tras permiso y alcance; VIEWER sin descarga; cada enlace auditado; otra organización recibe 404        | `test/documents/list-download.test.ts`, `test/documents/isolation.test.ts`                                                    |
 | Emails (V5)                           | HTML escapado; sin contraseñas en los mensajes                                                                              | `test/mail/mail.test.ts`                                                                                                      |
 | Bootstrap (V2)                        | `create-admin` crea el primer ADMIN sin contraseña y sin guardar el token                                                   | `test/scripts/create-admin.test.ts`                                                                                           |
 
@@ -70,35 +79,47 @@ Mapeo a **OWASP Top 10 (2021)** y áreas de **ASVS nivel 1**.
 
 Fuente única: `PERMISSIONS` en `packages/shared/src/permissions.ts`. Lo que no figura, está denegado. `SERVICE` (cuentas de máquina, Fase 6) no tiene ningún permiso todavía.
 
-| Acción (permiso)                                                   | ADMIN | HSE | SUPERVISOR | VIEWER |
-| ------------------------------------------------------------------ | :---: | :-: | :--------: | :----: |
-| Ver mi perfil (`auth.me`)                                          |  Sí   | Sí  |     Sí     |   Sí   |
-| Cambiar mi contraseña (`auth.change-password`)                     |  Sí   | Sí  |     Sí     |   Sí   |
-| Ver mis sesiones (`sessions.read-own`)                             |  Sí   | Sí  |     Sí     |   Sí   |
-| Cerrar una de mis sesiones (`sessions.revoke-own`)                 |  Sí   | Sí  |     Sí     |   Sí   |
-| Listar y ver usuarios (`users.read`)                               |  Sí   | No  |     No     |   No   |
-| Crear usuarios / invitar (`users.create`)                          |  Sí   | No  |     No     |   No   |
-| Editar nombre y rol (`users.update`)                               |  Sí   | No  |     No     |   No   |
-| Desactivar y reactivar (`users.deactivate`)                        |  Sí   | No  |     No     |   No   |
-| Generar enlace de recuperación (`users.recovery-link`)             |  Sí   | No  |     No     |   No   |
-| Revocar todas las sesiones de un usuario (`users.revoke-sessions`) |  Sí   | No  |     No     |   No   |
-| Desbloquear una cuenta (`users.unlock`)                            |  Sí   | No  |     No     |   No   |
-| Listar supervisores activos (`supervisors.read`)                   |  Sí   | Sí  |     No     |   No   |
-| Ver clientes (`clients.read`)                                      |  Sí   | Sí  |     Sí     |   Sí   |
-| Crear clientes (`clients.create`)                                  |  Sí   | No  |     No     |   No   |
-| Ver empleados (`employees.read`) (1)                               |  Sí   | Sí  |     Sí     |   Sí   |
-| Crear empleados (`employees.create`)                               |  Sí   | Sí  |     No     |   No   |
-| Editar empleados (`employees.update`)                              |  Sí   | Sí  |     No     |   No   |
-| Desactivar y reactivar empleados (`employees.deactivate`)          |  Sí   | Sí  |     No     |   No   |
-| Ver empleados sin supervisor (`employees.read-unassigned`)         |  Sí   | Sí  |     No     |   No   |
-| Ver tipos de documento (`document-types.read`)                     |  Sí   | Sí  |     Sí     |   Sí   |
-| Crear tipos de documento (`document-types.create`)                 |  Sí   | Sí  |     No     |   No   |
-| Editar tipos de documento (`document-types.update`)                |  Sí   | Sí  |     No     |   No   |
-| Desactivar y reactivar tipos (`document-types.deactivate`)         |  Sí   | Sí  |     No     |   No   |
-| Ver requisitos de un cliente (`client-requirements.read`)          |  Sí   | Sí  |     Sí     |   Sí   |
-| Agregar y quitar requisitos (`client-requirements.manage`)         |  Sí   | Sí  |     No     |   No   |
+| Acción (permiso)                                                         | ADMIN | HSE | SUPERVISOR | VIEWER |
+| ------------------------------------------------------------------------ | :---: | :-: | :--------: | :----: |
+| Ver mi perfil (`auth.me`)                                                |  Sí   | Sí  |     Sí     |   Sí   |
+| Cambiar mi contraseña (`auth.change-password`)                           |  Sí   | Sí  |     Sí     |   Sí   |
+| Ver mis sesiones (`sessions.read-own`)                                   |  Sí   | Sí  |     Sí     |   Sí   |
+| Cerrar una de mis sesiones (`sessions.revoke-own`)                       |  Sí   | Sí  |     Sí     |   Sí   |
+| Listar y ver usuarios (`users.read`)                                     |  Sí   | No  |     No     |   No   |
+| Crear usuarios / invitar (`users.create`)                                |  Sí   | No  |     No     |   No   |
+| Editar nombre y rol (`users.update`)                                     |  Sí   | No  |     No     |   No   |
+| Desactivar y reactivar (`users.deactivate`)                              |  Sí   | No  |     No     |   No   |
+| Generar enlace de recuperación (`users.recovery-link`)                   |  Sí   | No  |     No     |   No   |
+| Revocar todas las sesiones de un usuario (`users.revoke-sessions`)       |  Sí   | No  |     No     |   No   |
+| Desbloquear una cuenta (`users.unlock`)                                  |  Sí   | No  |     No     |   No   |
+| Listar supervisores activos (`supervisors.read`)                         |  Sí   | Sí  |     No     |   No   |
+| Ver clientes (`clients.read`)                                            |  Sí   | Sí  |     Sí     |   Sí   |
+| Crear clientes (`clients.create`)                                        |  Sí   | No  |     No     |   No   |
+| Ver empleados (`employees.read`) (1)                                     |  Sí   | Sí  |     Sí     |   Sí   |
+| Crear empleados (`employees.create`)                                     |  Sí   | Sí  |     No     |   No   |
+| Editar empleados (`employees.update`)                                    |  Sí   | Sí  |     No     |   No   |
+| Desactivar y reactivar empleados (`employees.deactivate`)                |  Sí   | Sí  |     No     |   No   |
+| Ver empleados sin supervisor (`employees.read-unassigned`)               |  Sí   | Sí  |     No     |   No   |
+| Ver tipos de documento (`document-types.read`)                           |  Sí   | Sí  |     Sí     |   Sí   |
+| Crear tipos de documento (`document-types.create`)                       |  Sí   | Sí  |     No     |   No   |
+| Editar tipos de documento (`document-types.update`)                      |  Sí   | Sí  |     No     |   No   |
+| Desactivar y reactivar tipos (`document-types.deactivate`)               |  Sí   | Sí  |     No     |   No   |
+| Ver requisitos de un cliente (`client-requirements.read`)                |  Sí   | Sí  |     Sí     |   Sí   |
+| Agregar y quitar requisitos (`client-requirements.manage`)               |  Sí   | Sí  |     No     |   No   |
+| Ver documentos de empleados (`employee-documents.read`) (2)              |  Sí   | Sí  |     Sí     |   Sí   |
+| Cargar documentos de empleados (`employee-documents.upload`) (2)         |  Sí   | Sí  |     Sí     |   No   |
+| Descargar documentos de empleados (`employee-documents.download`) (2)    |  Sí   | Sí  |     Sí     |   No   |
+| Ver documentos de la empresa (`company-documents.read`)                  |  Sí   | Sí  |     Sí     |   Sí   |
+| Cargar documentos de la empresa (`company-documents.upload`)             |  Sí   | Sí  |     No     |   No   |
+| Descargar documentos de la empresa (`company-documents.download`)        |  Sí   | Sí  |     No     |   No   |
+| Aprobar y rechazar documentos de empleados (`employee-documents.review`) |  Sí   | Sí  |     No     |   No   |
+| Aprobar y rechazar documentos de la empresa (`company-documents.review`) |  Sí   | Sí  |     No     |   No   |
+| Ver la cola de revisión (`documents.review-queue`)                       |  Sí   | Sí  |     No     |   No   |
+| Ver documentos por vencer y vencidos (`documents.expiring`)              |  Sí   | Sí  |     No     |   No   |
 
 (1) SUPERVISOR ve **solo** los empleados que tiene asignados (el detalle de los demás responde 404; editar, desactivar y reactivar son 403 para el rol, sea cual sea el id), y DNI y CUIL salen enmascarados para SUPERVISOR y VIEWER. Ver [Datos personales de empleados](#datos-personales-de-empleados).
+
+(2) SUPERVISOR actúa **solo** sobre los empleados de su cuadrilla (el resto, `404`) y lo que carga queda siempre `PENDING_REVIEW`. VIEWER ve los metadatos (tipo, fechas, estado, resultado) pero **no descarga archivos**: un documento puede traer datos personales y quien solo consulta no los necesita.
 
 ### Datos personales de empleados
 
@@ -127,6 +148,7 @@ Por IP del cliente (salvo que se indique otra clave), en memoria (por instancia)
 | `POST /api/auth/forgot-password`                       | 5 requests   | 15 min  |
 | `POST /api/auth/reset-password`                        | 10 requests  | 15 min  |
 | `POST /api/users` (por usuario autenticado, no por IP) | 30 requests  | 1 h     |
+| Carga de documentos (por usuario autenticado)          | 120 requests | 1 h     |
 
 **Trade-off de los números:** los límites son **por IP** y **en memoria por instancia**. Una planta entera detrás de un NAT (o un operador móvil con CGNAT) comparte una sola IP, y con límites ajustados sus usuarios recibirían `429` y quedarían efectivamente deslogueados (el refresh es automático, cada 15 min por sesión). Por eso `login` y `refresh` son generosos: el límite por IP solo frena ráfagas, y la protección real de la cuenta es el **bloqueo por email** (5 fallos, 15 min; ver más abajo), que no depende de la IP. Los límites siguen siendo configurables (`buildAuthConfig({ rateLimits })`).
 
@@ -214,7 +236,7 @@ Cada ítem dice qué se decidió, por qué y cómo se mitiga.
 
 ### h) Excepción de consulta cruda en el guard del último ADMIN
 
-- La regla "la organización conserva al menos un ADMIN activo" necesita bloquear filas con una consulta cruda (`SELECT ... FOR UPDATE`), que el cliente aislado rechaza a propósito. Es **la única excepción**, en un solo módulo (`accounts/last-admin-guard.ts`), con tres condiciones obligatorias y tests que las vigilan. Detalle en [ADR-005](adr/ADR-005-multi-tenant-logico-por-organizacion.md).
+- La regla "la organización conserva al menos un ADMIN activo" necesita bloquear filas con una consulta cruda (`SELECT ... FOR UPDATE`), que el cliente aislado rechaza a propósito. Es **la única excepción de SQL crudo**, en un solo módulo (`accounts/last-admin-guard.ts`), con tres condiciones obligatorias y tests que las vigilan. Detalle en [ADR-005](adr/ADR-005-multi-tenant-logico-por-organizacion.md).
 
 ### i) El rate limit en memoria es por instancia
 
@@ -245,6 +267,11 @@ Cada ítem dice qué se decidió, por qué y cómo se mitiga.
 - **Auditoría después del commit (best-effort):** si esa escritura de auditoría falla (login exitoso, reuso detectado, gracia usada, logout, cambio de contraseña, y los fallos de login y bloqueos de cuenta, que se auditan **después** de registrar el intento), el error se registra en el log (solo nombre y código del error, sin datos del evento ni tokens), se descarta y se siguen corriendo los trabajos pendientes. La respuesta no cambia: una gracia confirmada sigue respondiendo `200` con el access token y la detección de reuso sigue respondiendo `401`. La consecuencia honesta es que **puede faltar esa fila de auditoría**. Test: `test/auth/deferred-jobs.test.ts`. El alcance completo de lo que es best-effort está en [la sección de auditoría](#auditoría-best-effort-qué-escrituras-pueden-faltar).
 - **Tests:** `test/auth/session-serialization.test.ts` frena una rotación entre la marca y el inserto, dispara cada revocación en ese hueco y comprueba que no queda ningún token vivo. Sin el bloqueo fallan logout, cambio de contraseña, revocación de la sesión propia y detección de reuso; las revocaciones de todas las sesiones (recupero, baja, revocación del ADMIN) pasan igual por otro motivo (esperan el bloqueo de fila del token marcado y su segunda sentencia ve al sucesor), pero fallaban antes del arreglo.
 
+### m) El job de vencimientos recorre las organizaciones sin tocar el cliente sin aislar
+
+- `documents/expiry-job.ts` marca como `EXPIRED` los documentos vencidos de **todas** las organizaciones. **No** es una excepción al aislamiento: el archivo no importa el cliente sin aislar ni está en la allowlist. La raíz de composición (`server.ts`) le inyecta `listOrganizations()` (solo `id` y `timezone`) y `scopeFor(organizationId)` (el cliente aislado de una organización), y todo lo que toca documentos corre con este último (detalle en [ADR-005](adr/ADR-005-multi-tenant-logico-por-organizacion.md)). El guard normal lo vigila como a cualquier otro archivo. Una organización que falla (por ejemplo, una zona horaria inválida) se informa en el log con solo el nombre y el código del error y no frena a las demás.
+- **Por qué no alcanza con el estado:** corre en el proceso de la API, se revisa cada 15 minutos y se ejecuta como máximo una vez por hora, así que un documento puede seguir `APPROVED` hasta una hora después de pasada su fecha. Quien decida la habilitación (tanda siguiente) tiene que comparar `expiryDate >= hoy` y no confiar solo en el estado.
+
 ## Auditoría best-effort: qué escrituras pueden faltar
 
 Toda escritura de auditoría que ocurre **después** de que el cambio auditado ya quedó confirmado es de **mejor esfuerzo** (`audit/best-effort.ts`, el mismo mecanismo que usan los trabajos diferidos del bloqueo de sesión): si la escritura falla, el error se registra en el log con **solo su nombre y su código** (nunca el evento, el mensaje ni tokens) y se descarta. **Ninguna de estas escrituras puede cambiar el resultado de una operación**: ni convertir un éxito en `500` (el cliente podría reintentar una operación no idempotente) ni reemplazar un error intencional (por ejemplo, el `409` uniforme de un alta duplicada). Consecuencia honesta: **si el almacén de auditoría falla, puede faltar esa fila**.
@@ -255,20 +282,53 @@ Son best-effort hoy:
 - **Cuentas** (`account-service`): aceptar invitación, pedir y completar el recupero de contraseña.
 - **Administración de usuarios** (`user-admin-service`): alta (y el intento duplicado), cambio de rol y de nombres, desactivar, activar, enlace de recupero, revocar sesiones, desbloquear.
 - **Sesión propia** (`session-service`): revocar una sesión.
+- **Revisión de documentos** (`review-service`): `*_DOCUMENT_APPROVED` y `*_DOCUMENT_REJECTED`, después de confirmar la transición. Se eligió best-effort porque el cambio de estado ya ocurrió: fallar la respuesta daría un `500` por algo que sí pasó e invitaría a reintentar, y el reintento solo podría recibir `409`. La fila guarda quién cargó el documento y si el revisor es la misma persona (`selfReview`); el motivo del rechazo queda en el documento, no en la auditoría.
+- **Vencimientos** (`expiry-job`): `DOCUMENTS_EXPIRED`, una fila por organización y corrida (solo si venció algo, con las cantidades y el "hoy" de la organización; sin datos de documentos). El vencimiento ya ocurrió cuando se audita.
+- **Carga de documentos** (`document-service`): `EMPLOYEE_DOCUMENT_UPLOADED` y `COMPANY_DOCUMENT_UPLOADED`. **No** es best-effort la auditoría de los enlaces de descarga (se escribe antes de entregar la URL; ver [Archivos](#archivos-subida-almacenamiento-y-descarga)).
 
 No hay hoy ninguna escritura de auditoría **dentro** de la misma transacción que su cambio, así que no existe un caso en que auditoría y cambio se confirmen juntos. Si en el futuro se agrega uno (por ejemplo, una acción en la que la auditoría sea parte del contrato), debe escribirse dentro de la transacción y **no** usar este mecanismo. Test: `test/audit/best-effort-audit.test.ts`.
 
+## Archivos: subida, almacenamiento y descarga
+
+Código: `apps/api/src/files/` (validación y multer), `apps/api/src/storage/` (S3 y fake de tests) y `apps/api/src/documents/` (reglas y rutas).
+
+| Control                        | Cómo funciona                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tipo por contenido             | Se leen los **primeros bytes** (magic bytes, escritos a mano): `%PDF-`, `89 50 4E 47 0D 0A 1A 0A` (PNG) y `FF D8 FF` (JPEG). El nombre y el mimetype que declara el cliente **no se leen nunca**; el tipo que se guarda es el detectado. Un PNG renombrado `.pdf` se guarda (y se sirve) como `image/png`. Cualquier otra cosa: `415`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| HEIC (iPhone)                  | Se reconoce por la marca `ftyp` (`heic`, `heix`, `hevc`, `heim`, `heis`, `mif1`) para dar un mensaje útil: subir desde la galería o poner la cámara en "Más compatible". Sigue siendo `415`: no se convierte.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Tamaño y forma                 | 10 MB (`413`), un solo archivo, pocos campos de texto cortos. `multer` con memoria (nada toca el disco antes de validar) y **solo en las rutas de carga**, después de `requireAuth`, el permiso y el rate limit: sin sesión y rol no se bufferea nada.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Cargas simultáneas             | Como cada archivo vive en memoria hasta validarse y guardarse, se admiten **4 cargas a la vez por proceso** (`MAX_CONCURRENT_UPLOADS`, unos 40 MB de archivos en memoria como máximo). La quinta recibe `503 UPLOADS_BUSY` con `Retry-After: 5` **antes** de leer el cuerpo; el lugar se libera al terminar, al fallar o si el cliente corta. Un `Content-Length` declarado mayor a 10 MB más 64 KB de formulario se rechaza con `413` sin leer un byte (sin `Content-Length`, el límite de multer corta igual mientras llega). Con varias instancias, cada una tiene sus 4. Tests: `test/files/upload-gate.test.ts`, `test/documents/employee-upload.test.ts`, `test/route-guards.test.ts`.                                                                                                                                                                                                |
+| Reintentos (`Idempotency-Key`) | En obra la señal es mala: el celular sube el archivo, el servidor lo guarda y la respuesta se pierde (corte, `503`, timeout). Sin una clave, el reintento crea **otro** documento con el mismo archivo (duplicados en la revisión y en el storage). Con `Idempotency-Key` (UUID por intento, el mismo en cada reintento) el reintento recibe el documento ya creado y no se guarda nada más. La clave es por organización **y** usuario (índice único `organizationId, uploadedById, idempotencyKey`; sin clave, `NULL`, no choca), así una clave ajena no sirve para ver documentos de otro, y una clave reusada para otro destino da `422`, nunca otro recurso. Dos pedidos simultáneos con la misma clave: el índice deja entrar uno, al otro se le borra el objeto ya subido (compensación de siempre) y responde con el documento ganador. Test: `test/documents/idempotency.test.ts`. |
+| Tiempo de carga                | Las dos rutas de carga tienen **120 s** (`UPLOAD_REQUEST_TIMEOUT_MS`) en vez de los 30 s del resto: 10 MB en 120 s pide unos 0,7 Mbps sostenidos, un celular con poca señal en obra. El timer de la app se re-arma solo en esas rutas, antes de leer el cuerpo. El límite de Node (`server.requestTimeout`) es **por servidor**, así que queda en 120 s; el resto de las rutas sigue respondiendo `503` a los 30 s por el timer de la app. **Costo:** un cliente que manda despacio el cuerpo a otra ruta mantiene el socket hasta 120 s (el JSON tiene tope de 1 MB y ese request ya recibió su `503`). El storage corta un `put` colgado a los 30 s (`S3_REQUEST_TIMEOUT_MS`), antes que la ruta, para que la compensación corra. Tests: `test/http.test.ts`, `test/route-guards.test.ts`.                                                                                                |
+| Nombre en el bucket            | `{organizationId}/{uuid}` generado por el servidor. **Nunca** el nombre original (evita path traversal, colisiones y filtrar datos en la clave). La clave no sale de la API.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Hash                           | SHA-256 calculado en el servidor y guardado (lo ven solo ADMIN y HSE). Sirve para detectar duplicados o alteraciones.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Bucket privado                 | Sin política ni ACL públicas (el job `s3-init` lo deja así): un GET sin firma de un objeto guardado recibe `403` (probado contra RustFS real en `test/storage/s3-storage.test.ts`). Solo la API tiene credenciales. En producción la **API S3 con credenciales de escritura no se expone a internet**: la API la usa por la red interna (`S3_ENDPOINT`) para subir y borrar. Lo único público es un **host de descarga** detrás de Caddy (`S3_PUBLIC_ENDPOINT`) que solo deja pasar GET firmados; las URLs firmadas se generan para ese host (firmar no hace ninguna llamada de red). Sin `S3_PUBLIC_ENDPOINT`, las URLs apuntan a `S3_ENDPOINT` (lo correcto en desarrollo). Pendiente de la Fase 8 (`docs/checklist-pendientes.md`).                                                                                                                                                      |
+| Descarga                       | `GET .../download` valida sesión, permiso, organización y cuadrilla, **audita**, y recién entonces devuelve una URL firmada de **5 minutos** con `Content-Disposition: attachment` (nombre generado, solo ASCII) y `Content-Type` fijo al guardado. El nombre del archivo nunca sale de lo que escribió un usuario.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Médicos sin archivo            | Los tipos médicos rechazan el archivo (`422`): se guarda solo apto o no apto y las fechas (minimización, Ley 25.326; supuesto 12). Ese apto o no apto es igual un **dato de salud** (categoría sensible de la Ley 25.326): `medicalResult` solo viaja a ADMIN, HSE y el SUPERVISOR de la cuadrilla; al VIEWER no le llega, ni tampoco `rejectionReason` (texto libre). Test: `test/documents/list-download.test.ts`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Aislamiento                    | Cliente aislado (`req.db`) y claves foráneas compuestas en `EmployeeDocument` y `CompanyDocument` (`test/documents/composite-fk.test.ts`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+
+**Orden de escritura y huérfanos.** Primero se escribe el objeto en el storage y después la fila; si la fila falla, se borra el objeto (mejor esfuerzo, con un log de solo nombre y código del error, sin datos del archivo). Lo que esto **garantiza**: si el `put` falla, no se crea la fila; y si la base rechaza la fila, se intenta borrar el objeto. Lo que **no** garantiza (casos residuales, raros pero posibles):
+
+- **Fila sin archivo:** la base confirma la fila pero la conexión se corta antes de que llegue la respuesta. La API ve un error, borra el objeto y responde `500`, y la fila confirmada queda apuntando a un archivo que ya no existe (la descarga daría un enlace a un objeto inexistente).
+- **Objeto huérfano:** el `put` excede el tiempo de la API (`S3_REQUEST_TIMEOUT_MS`) pero el storage lo termina igual después, o falla la fila **y** también el borrado, o el proceso muere entre una escritura y la otra. Queda un objeto en el bucket que ninguna fila referencia. Es basura, no una filtración: nadie tiene su clave y el bucket es privado.
+
+Mitigación futura (pendiente, en `docs/checklist-pendientes.md`): un job de reconciliación que compare el bucket con las tablas, borre los objetos sin fila de más de un día y marque las filas cuyo objeto no existe.
+
+**Auditoría de descargas, no best-effort.** A diferencia de las demás auditorías, la de "enlace de descarga emitido" se escribe **antes** de entregar la URL y, si falla, la petición falla y no se emite enlace: es el rastro de quién accedió a datos personales y no puede faltar en silencio. La de carga (`*_DOCUMENT_UPLOADED`) sí es best-effort, como el resto, porque ocurre después de confirmar el cambio.
+
+**Límites conocidos.** (1) Una URL firmada es una credencial al portador durante 5 minutos: quien la reciba la puede usar. Se acepta por la ventana corta y porque ya está auditada su emisión (no su uso). (2) Un PDF o una imagen válidos pueden contener contenido malicioso: **no hay antivirus** (ClamAV queda fuera de alcance, ver abajo). El `attachment` y el tipo fijo evitan que el navegador lo interprete como HTML. (3) El rate limit es en memoria, por instancia. (4) La verificación por magic bytes confirma el inicio del archivo, no que sea un PDF o una imagen completos y bien formados.
+
 ## Fuera de alcance
 
-| Tema                               | Cuándo / por qué                                                |
-| ---------------------------------- | --------------------------------------------------------------- |
-| Antivirus de archivos (ClamAV)     | No en esta etapa; ver README "Próximos pasos"                   |
-| WAF                                | Lo cubre la infraestructura delante de la app, no la app        |
-| MFA / segundo factor               | No planificado; la política de contraseñas y el bloqueo mitigan |
-| PIN de fichaje                     | Fase 4                                                          |
-| API keys y cuentas `SERVICE` (n8n) | Fase 6                                                          |
-| Rate limiting distribuido          | Solo si se escala a varias instancias                           |
-| Datos personales (Ley 25.326)      | Fases siguientes, junto con los datos de empleados              |
+| Tema                               | Cuándo / por qué                                                                                                |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Antivirus de archivos (ClamAV)     | Fuera de alcance / futuro: ver README "Próximos pasos" y [Archivos](#archivos-subida-almacenamiento-y-descarga) |
+| WAF                                | Lo cubre la infraestructura delante de la app, no la app                                                        |
+| MFA / segundo factor               | No planificado; la política de contraseñas y el bloqueo mitigan                                                 |
+| PIN de fichaje                     | Fase 4                                                                                                          |
+| API keys y cuentas `SERVICE` (n8n) | Fase 6                                                                                                          |
+| Rate limiting distribuido          | Solo si se escala a varias instancias                                                                           |
+| Datos personales (Ley 25.326)      | Fases siguientes, junto con los datos de empleados                                                              |
 
 ## Política de retención (supuesto a validar)
 

@@ -9,6 +9,8 @@ import type { RefreshTokenCleanup } from '../../src/auth/refresh-token-cleanup.j
 import { createLogger } from '../../src/config/logger.js';
 import { createFakeMailer, type FakeMailer } from '../../src/mail/fake-mailer.js';
 import { tokenFromText } from '../../src/mail/templates.js';
+import type { UploadSlots } from '../../src/files/upload-gate.js';
+import { createFakeStorage, type FakeStorage } from '../../src/storage/fake-storage.js';
 import { getTestPrisma } from './test-db.js';
 import { TEST_PASSWORD, testHasher, type TestUser } from './auth-helpers.js';
 
@@ -34,6 +36,12 @@ export interface TestAppOptions {
    * would delete rows while later tests run. Purge tests pass createRefreshTokenCleanup(...).
    */
   cleanup?: RefreshTokenCleanup;
+  /** Replaces the in-memory fake storage (rarely needed: read it back from buildTestEnv). */
+  storage?: FakeStorage;
+  /** The clock of the API (document dates). Defaults to the real one. */
+  now?: () => Date;
+  /** Upload slots (default: a fresh set per app), so a test can hold them. */
+  uploadSlots?: UploadSlots;
 }
 
 /**
@@ -43,12 +51,20 @@ export interface TestAppOptions {
  */
 export const TEST_WEB_BASE_URL = 'http://web.test';
 
-export function buildTestEnv(options: TestAppOptions = {}): { app: Express; mailer: FakeMailer } {
+export function buildTestEnv(options: TestAppOptions = {}): {
+  app: Express;
+  mailer: FakeMailer;
+  storage: FakeStorage;
+} {
   const mailer = createFakeMailer();
+  const storage = options.storage ?? createFakeStorage();
   const api = createApiModule({
     prisma: getTestPrisma(),
     hasher: options.hasher ?? testHasher,
     mailer,
+    storage,
+    ...(options.now ? { now: options.now } : {}),
+    ...(options.uploadSlots ? { uploadSlots: options.uploadSlots } : {}),
     webBaseUrl: TEST_WEB_BASE_URL,
     logger: createLogger('silent'),
     cleanup: options.cleanup ?? NO_PURGE,
@@ -67,6 +83,7 @@ export function buildTestEnv(options: TestAppOptions = {}): { app: Express; mail
         forgotPassword: HIGH_LIMIT,
         resetPassword: HIGH_LIMIT,
         createUser: HIGH_LIMIT,
+        uploadDocument: HIGH_LIMIT,
         ...options.rateLimits,
       },
     }),
@@ -86,7 +103,7 @@ export function buildTestEnv(options: TestAppOptions = {}): { app: Express; mail
       );
     },
   });
-  return { app, mailer };
+  return { app, mailer, storage };
 }
 
 export const buildTestApp = (options: TestAppOptions = {}): Express => buildTestEnv(options).app;

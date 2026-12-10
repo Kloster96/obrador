@@ -1,6 +1,8 @@
 import type { Express } from 'express';
 import { describe, expect, it } from 'vitest';
 import { guardKindOf } from '../src/auth/guards.js';
+import { singleFileUpload } from '../src/files/upload-middleware.js';
+import { uploadRequestTimeout } from '../src/http/request-timeout.js';
 import { buildTestApp } from './support/api.js';
 
 /**
@@ -89,6 +91,30 @@ describe('route enumeration', () => {
     expect(findUnguarded([publicPost], PUBLIC_ROUTES)).toEqual([]);
   });
 
+  it('gives the longer upload timeout to the two upload routes and to nothing else', () => {
+    const withLongerTimeout = routes
+      .filter((r) => r.handlers.includes(uploadRequestTimeout))
+      .map(routeKey)
+      .sort();
+    expect(withLongerTimeout).toEqual([
+      'POST /api/company-documents',
+      'POST /api/employees/:id/documents',
+    ]);
+  });
+
+  it('admits an upload (declared size, free slot) before the multipart parser reads the body', () => {
+    const uploads = routes.filter((r) => r.handlers.includes(singleFileUpload));
+    expect(uploads.map(routeKey).sort()).toEqual([
+      'POST /api/company-documents',
+      'POST /api/employees/:id/documents',
+    ]);
+    for (const route of uploads) {
+      const gate = route.handlers.findIndex((h) => (h as { name?: string }).name === 'admitUpload');
+      expect(gate, routeKey(route)).toBeGreaterThan(-1);
+      expect(gate, routeKey(route)).toBeLessThan(route.handlers.indexOf(singleFileUpload));
+    }
+  });
+
   it('has no stale entries in the public allowlist', () => {
     const existing = new Set(routes.map(routeKey));
     const stale = [...PUBLIC_ROUTES].filter((p) => !existing.has(p));
@@ -130,6 +156,12 @@ describe('route enumeration', () => {
         'GET /api/clients/:clientId/requirements',
         'POST /api/clients/:clientId/requirements',
         'DELETE /api/clients/:clientId/requirements/:documentTypeId',
+        'POST /api/employees/:id/documents',
+        'GET /api/employees/:id/documents',
+        'GET /api/employee-documents/:id/download',
+        'POST /api/company-documents',
+        'GET /api/company-documents',
+        'GET /api/company-documents/:id/download',
       ]),
     );
   });

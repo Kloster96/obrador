@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeCuit } from '../src/index.js';
+import { normalizeCuit, normalizeCuitShape } from '../src/index.js';
 
 describe('normalizeCuit', () => {
   it('stores ONE canonical form (NN-NNNNNNNN-N) for both accepted spellings', () => {
@@ -45,5 +45,23 @@ describe('normalizeCuit', () => {
     '３０１２３４５６７８１', // full-width digits
   ])('rejects %j', (input) => {
     expect(normalizeCuit(input)).toBeNull();
+  });
+});
+
+describe('normalizeCuitShape', () => {
+  it('canonicalizes both spellings WITHOUT checking the digit', () => {
+    expect(normalizeCuitShape('30-12345678-9')).toBe('30-12345678-9');
+    expect(normalizeCuitShape(' 30123456789 ')).toBe('30-12345678-9');
+    expect(normalizeCuitShape('30-12345678-1')).toBe('30-12345678-1');
+  });
+
+  it('still rejects anything that is not a CUIT shape', () => {
+    expect(normalizeCuitShape('30-123456781')).toBeNull();
+    expect(normalizeCuitShape('123')).toBeNull();
+    expect(normalizeCuitShape('')).toBeNull();
+  });
+
+  it('normalizeCuit stays strict: it keeps rejecting the wrong digit', () => {
+    expect(normalizeCuit('30-12345678-9')).toBeNull();
   });
 });

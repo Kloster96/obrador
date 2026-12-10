@@ -41,6 +41,18 @@ export const AUDIT_ACTIONS = [
   'DOCUMENT_TYPE_ACTIVATED',
   'CLIENT_REQUIREMENT_ADDED',
   'CLIENT_REQUIREMENT_REMOVED',
+  'EMPLOYEE_DOCUMENT_UPLOADED',
+  'COMPANY_DOCUMENT_UPLOADED',
+  /** A presigned download URL was issued (the access trail of personal documents). */
+  'EMPLOYEE_DOCUMENT_DOWNLOAD_LINK_ISSUED',
+  'COMPANY_DOCUMENT_DOWNLOAD_LINK_ISSUED',
+  /** A reviewer approved or rejected a PENDING_REVIEW document. */
+  'EMPLOYEE_DOCUMENT_APPROVED',
+  'EMPLOYEE_DOCUMENT_REJECTED',
+  'COMPANY_DOCUMENT_APPROVED',
+  'COMPANY_DOCUMENT_REJECTED',
+  /** The expiry job marked documents of one organization as EXPIRED (one row per organization and run). */
+  'DOCUMENTS_EXPIRED',
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
@@ -80,6 +92,21 @@ const ALLOWED_FIELDS = new Set([
   // Client requirements (which client requires which document type)
   'clientId',
   'documentTypeId',
+  // Documents: metadata only. NEVER add file contents, the storage key or the hash.
+  'employeeId',
+  'status',
+  'mimeType',
+  'sizeBytes',
+  'issueDate',
+  'expiryDate',
+  'medicalResult',
+  // Review: who uploaded, and whether the reviewer is the same person (self-review is visible).
+  'uploadedById',
+  'selfReview',
+  // Expiry job summary (counts and the organization's "today"; no document data)
+  'expiredEmployeeDocuments',
+  'expiredCompanyDocuments',
+  'today',
 ]);
 
 const MAX_STRING_LENGTH = 255;

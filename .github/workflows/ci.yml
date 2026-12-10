@@ -25,10 +25,34 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
+      # Same image as infra/docker-compose.yml. The bucket is created (idempotently) by the storage
+      # integration test itself, so no extra step is needed.
+      s3:
+        image: rustfs/rustfs:1.0.7
+        env:
+          RUSTFS_ACCESS_KEY: ci-only-access-key
+          RUSTFS_SECRET_KEY: ci-only-secret-key-0123456789
+          RUSTFS_ADDRESS: ':9000'
+          RUSTFS_CONSOLE_ENABLE: 'false'
+        ports:
+          - 9000:9000
+        options: >-
+          --health-cmd "curl -fsS http://127.0.0.1:9000/health"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+          --health-start-period 10s
     env:
       DATABASE_URL: postgresql://obrador:ci-only-password@localhost:5432/obrador_test
       # CI-only dummy (not a real secret): the API env schema requires it, tests override it.
       LOGIN_THROTTLE_SECRET: test-only-not-a-secret-login-throttle-0123456789
+      # CI-only credentials of the RustFS service above (not real secrets).
+      S3_ENDPOINT: http://localhost:9000
+      S3_REGION: us-east-1
+      S3_FORCE_PATH_STYLE: 'true'
+      S3_ACCESS_KEY: ci-only-access-key
+      S3_SECRET_KEY: ci-only-secret-key-0123456789
+      S3_BUCKET: obrador-ci
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7

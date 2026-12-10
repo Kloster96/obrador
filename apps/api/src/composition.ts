@@ -10,6 +10,14 @@ import { createRequirementService } from './client-requirements/requirement-serv
 import { createClientRequirementsRouter } from './client-requirements/routes.js';
 import { createDocumentTypeService } from './document-types/document-type-service.js';
 import { createDocumentTypesRouter } from './document-types/routes.js';
+import { createDocumentService } from './documents/document-service.js';
+import { createDocumentsRouter } from './documents/routes.js';
+import { createQueueRouter } from './documents/queue-routes.js';
+import { createQueueService } from './documents/queue-service.js';
+import { createReviewRouter } from './documents/review-routes.js';
+import { createReviewService } from './documents/review-service.js';
+import { createUploadSlots, type UploadSlots } from './files/upload-gate.js';
+import type { ObjectStorage } from './storage/object-storage.js';
 import { createEmployeeService } from './employees/employee-service.js';
 import { createEmployeesRouter } from './employees/routes.js';
 import { createSupervisorService } from './supervisors/supervisor-service.js';
@@ -43,6 +51,12 @@ export interface ApiModuleDeps {
   logger: Logger;
   /** Refresh-token purge (default: the real one). Tests inject a no-op. */
   cleanup?: RefreshTokenCleanup;
+  /** Private object storage for uploaded documents (S3 in production, the in-memory fake in tests). */
+  storage: ObjectStorage;
+  /** Clock (default: the real one). Tests inject a fixed one to sit right at midnight. */
+  now?: () => Date;
+  /** In-flight upload slots (default: one set for this process). Tests inject one to hold it. */
+  uploadSlots?: UploadSlots;
 }
 
 export interface ApiModule {
@@ -60,6 +74,9 @@ export function createApiModule({
   webBaseUrl,
   logger,
   cleanup,
+  storage,
+  now = () => new Date(),
+  uploadSlots = createUploadSlots(),
 }: ApiModuleDeps): ApiModule {
   const scopeFor = (organizationId: string) => scopedPrisma(prisma, organizationId);
   const audit = createAuditService(prisma);
@@ -104,6 +121,9 @@ export function createApiModule({
   const documentTypes = createDocumentTypeService({ audit, logger });
   const requirements = createRequirementService({ audit, logger });
   const supervisors = createSupervisorService();
+  const documents = createDocumentService({ audit, logger, storage, now });
+  const review = createReviewService({ audit, logger, now });
+  const queues = createQueueService({ now });
 
   return {
     requireAuth,
@@ -117,6 +137,9 @@ export function createApiModule({
       app.use(createDocumentTypesRouter({ documentTypes, requireAuth }));
       app.use(createClientRequirementsRouter({ requirements, requireAuth }));
       app.use(createSupervisorsRouter({ supervisors, requireAuth }));
+      app.use(createDocumentsRouter({ documents, requireAuth, config, uploadSlots }));
+      app.use(createReviewRouter({ review, requireAuth }));
+      app.use(createQueueRouter({ queues, requireAuth }));
     },
   };
 }

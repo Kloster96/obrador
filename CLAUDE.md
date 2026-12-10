@@ -50,6 +50,7 @@ Validated with Zod at startup (`apps/api/src/config/env.ts`); the API does not s
 | `SMTP_SECURE`, `SMTP_REQUIRE_TLS`     | Default `false`. `NODE_ENV=production` refuses to start unless one is `true` (email links are bearer tokens)              |
 | `SMTP_USER`, `SMTP_PASS`              | Optional relay credentials, both or none. `SMTP_PASS` is a secret (redacted in logs)                                      |
 | `REQUEST_TIMEOUT_MS`                  | Default 30000                                                                                                             |
+| `S3_PUBLIC_ENDPOINT`                  | Optional URL. Host of presigned download URLs (public, behind Caddy); defaults to `S3_ENDPOINT` (internal, put/delete)    |
 | `S3_*`, `N8N_*`                       | Storage and automation (later phases)                                                                                     |
 
 ## Router convention

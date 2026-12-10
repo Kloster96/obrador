@@ -31,6 +31,8 @@ export interface AuthConfig {
     resetPassword: RateLimitConfig;
     /** POST /api/users, keyed by the authenticated user (not by IP). */
     createUser: RateLimitConfig;
+    /** POST of employee and company documents, keyed by the authenticated user. */
+    uploadDocument: RateLimitConfig;
   };
 }
 
@@ -52,6 +54,9 @@ export const DEFAULT_RATE_LIMITS: AuthConfig['rateLimits'] = {
   resetPassword: { windowMs: FIFTEEN_MINUTES, limit: 10 },
   // Generous for real onboarding, low enough to make email probing slow and visible.
   createUser: { windowMs: 60 * 60 * 1000, limit: 30 },
+  // A supervisor can load a whole crew's papers in one sitting (20 people x 5 documents), so 120 per
+  // hour; the real brake is that each upload buffers up to 10 MB in memory.
+  uploadDocument: { windowMs: 60 * 60 * 1000, limit: 120 },
 };
 
 export function buildAuthConfig(options: {
