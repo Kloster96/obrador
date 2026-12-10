@@ -1,6 +1,6 @@
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { normalizeCuit } from '@obrador/shared';
+import { normalizeCuit, normalizeCuitShape } from '@obrador/shared';
 import { z } from 'zod';
 import { buildInviteLink } from '../accounts/links.js';
 import { INVITE_TTL_MS } from '../accounts/user-tokens.js';
@@ -22,9 +22,10 @@ import { isPrismaError, prismaErrorForLog } from '../db/prisma-error-log.js';
 const inputSchema = z.object({
   orgName: z.string().trim().min(2).max(200),
   // Both 30-12345678-1 and 30123456781 are accepted; the canonical (dashed) form is what is stored.
-  // The check digit is validated here (input only): stored CUITs are never re-validated.
+  // Only the SHAPE is checked here: the check digit is enforced by createAdmin, because an
+  // organization stored before the digit rule must still be reachable (see createAdmin).
   cuit: z.string().transform((value, ctx) => {
-    const cuit = normalizeCuit(value);
+    const cuit = normalizeCuitShape(value);
     if (cuit === null) {
       ctx.addIssue({
         code: 'custom',
@@ -92,10 +93,18 @@ export async function createAdmin(
   options: { webBaseUrl: string },
 ): Promise<CreateAdminResult> {
   const email = input.email.toLowerCase();
-  const cuit = normalizeCuit(input.cuit);
+  const cuit = normalizeCuitShape(input.cuit);
   if (cuit === null) throw new Error('El CUIT no es válido: no se creó nada.');
   if (await prisma.user.findUnique({ where: { email } })) {
     throw new Error('Ya existe un usuario con ese email: no se creó nada.');
+  }
+
+  // The check digit is required only to CREATE an organization. If one already exists with this
+  // exact canonical taxId, the ADMIN is added to it even when its stored CUIT predates the digit
+  // rule: it is the recovery path for an organization whose ADMINs are all locked out.
+  const existing = await prisma.organization.findUnique({ where: { taxId: cuit } });
+  if (!existing && normalizeCuit(cuit) === null) {
+    throw new Error('El CUIT no es válido (dígito verificador): no se creó nada.');
   }
 
   const token = generateToken();

@@ -133,12 +133,50 @@ describe('createAdmin', () => {
     expect(await db.userToken.count()).toBe(0);
   });
 
+  it('adds an ADMIN to an organization already stored with an invalid-digit CUIT (recovery path)', async () => {
+    // Created before the check-digit rule (the old README example).
+    const legacy = await db.organization.create({
+      data: { legalName: 'Legacy S.R.L.', taxId: '30-12345678-9' },
+    });
+    const result = await createAdmin(
+      db,
+      { ...input, cuit: '30123456789', email: 'recovery@montajes.example.test' },
+      { webBaseUrl: WEB },
+    );
+
+    expect(result.organizationCreated).toBe(false);
+    expect(result.organizationId).toBe(legacy.id);
+    expect(await db.organization.count()).toBe(1);
+    const user = await db.user.findUniqueOrThrow({
+      where: { email: 'recovery@montajes.example.test' },
+    });
+    expect(user).toMatchObject({ role: 'ADMIN', organizationId: legacy.id });
+  });
+
+  it('a NEW organization with an invalid check digit is rejected even if a legacy one exists', async () => {
+    await db.organization.create({ data: { legalName: 'Legacy S.R.L.', taxId: '30-12345678-9' } });
+    await expect(
+      createAdmin(db, { ...input, cuit: '30-87654321-9' }, { webBaseUrl: WEB }),
+    ).rejects.toThrow(/cuit/i);
+    expect(await db.organization.count()).toBe(1);
+    expect(await db.user.count()).toBe(0);
+  });
+
   it('refuses a CUIT with a wrong check digit and creates nothing', async () => {
     await expect(
       createAdmin(db, { ...input, cuit: '30-12345678-9' }, { webBaseUrl: WEB }),
     ).rejects.toThrow(/cuit/i);
     expect(await db.organization.count()).toBe(0);
     expect(await db.user.count()).toBe(0);
+  });
+
+  it('the wrong-digit error does not echo the CUIT', async () => {
+    const error = await createAdmin(
+      db,
+      { ...input, cuit: '30-87654321-9' },
+      { webBaseUrl: WEB },
+    ).catch((err: Error) => err);
+    expect((error as Error).message).not.toContain('87654321');
   });
 
   it('does not write the token to the audit log', async () => {
@@ -188,15 +226,9 @@ describe('parseCreateAdminArgs', () => {
     ).toThrow(/cuit/i);
   });
 
-  it('rejects a CUIT with a wrong check digit without echoing it', () => {
-    let message = '';
-    try {
-      parseCreateAdminArgs(argv.map((a) => (a === '30-12345678-1' ? '30-87654321-9' : a)));
-    } catch (err) {
-      message = (err as Error).message;
-    }
-    expect(message).toMatch(/--cuit/);
-    expect(message).not.toContain('87654321');
+  it('accepts the shape of a CUIT with a wrong digit: the digit is checked against the database later', () => {
+    const wrong = argv.map((a) => (a === '30-12345678-1' ? '30123456789' : a));
+    expect(parseCreateAdminArgs(wrong).cuit).toBe('30-12345678-9');
   });
 });
 

@@ -23,11 +23,24 @@ export function cuitCheckDigit(first10: string): number | null {
   return remainder === 10 ? null : remainder;
 }
 
-export function normalizeCuit(input: string): string | null {
+/**
+ * Shape only: returns the canonical form (`NN-NNNNNNNN-N`) WITHOUT checking the digit, or null when
+ * the input is not a CUIT shape. For the one case where a stored CUIT may predate the digit rule
+ * (create-admin finding an existing organization). Anything a user types in to CREATE a record must
+ * go through `normalizeCuit`.
+ */
+export function normalizeCuitShape(input: string): string | null {
   const match = CUIT_PATTERN.exec(input.trim());
   if (!match) return null;
   const [prefix, body, check] =
     match[1] !== undefined ? [match[1], match[2], match[3]] : [match[4], match[5], match[6]];
-  if (cuitCheckDigit(`${prefix}${body}`) !== Number(check)) return null;
   return `${prefix}-${body}-${check}`;
+}
+
+/** Canonical form like `normalizeCuitShape`, but null unless the check digit is valid too. */
+export function normalizeCuit(input: string): string | null {
+  const shape = normalizeCuitShape(input);
+  if (shape === null) return null;
+  const digits = shape.replaceAll('-', '');
+  return cuitCheckDigit(digits.slice(0, 10)) === Number(digits[10]) ? shape : null;
 }
