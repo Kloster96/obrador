@@ -137,6 +137,7 @@ describe('markExpiredDocuments: a document is valid THROUGH its expiry date', ()
         issueDate: new Date('2026-11-01T00:00:00Z'),
         expiryDate: new Date('2026-12-09T00:00:00Z'),
         status: 'APPROVED',
+        approvedAt: new Date('2026-11-01T12:00:00Z'),
         uploadedById: b.id,
       },
     });

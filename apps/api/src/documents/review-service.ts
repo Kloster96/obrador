@@ -84,7 +84,14 @@ export function createReviewService(deps: ReviewServiceDeps): ReviewService {
       where: { id: actor.organizationId },
     });
     const today = toDbDate(todayInTimeZone(organization.timezone, at));
-    const data = { ...outcome, reviewedById: actor.id, reviewedAt: at };
+    // approvedAt = the same instant as reviewedAt: it is the fact eligibility is computed from, and
+    // the database CHECK refuses APPROVED without it.
+    const data = {
+      ...outcome,
+      reviewedById: actor.id,
+      reviewedAt: at,
+      ...(outcome.status === 'APPROVED' ? { approvedAt: at } : {}),
+    };
     // Approving needs a document still valid today; the same statement checks it.
     const where = {
       id,

@@ -237,6 +237,11 @@ model EmployeeDocument {
   uploadedById    String         @db.Uuid
   reviewedById    String?        @db.Uuid
   reviewedAt      DateTime?
+  /// When the document BECAME approved (review or auto-approved upload). Never cleared: the expiry
+  /// job only changes `status`, and eligibility for a past date needs this fact. A CHECK
+  /// constraint (hand-written in migration 20261210060000, Prisma cannot declare CHECKs) forbids
+  /// status APPROVED with a NULL approvedAt. See docs/reglas-de-negocio.md, supuesto 40.
+  approvedAt      DateTime?
   rejectionReason String?
   /// Optional client-generated UUID (Idempotency-Key header): a retried upload returns this row.
   idempotencyKey  String?        @db.Uuid
@@ -275,6 +280,11 @@ model CompanyDocument {
   uploadedById    String         @db.Uuid
   reviewedById    String?        @db.Uuid
   reviewedAt      DateTime?
+  /// When the document BECAME approved (review or auto-approved upload). Never cleared: the expiry
+  /// job only changes `status`, and eligibility for a past date needs this fact. A CHECK
+  /// constraint (hand-written in migration 20261210060000, Prisma cannot declare CHECKs) forbids
+  /// status APPROVED with a NULL approvedAt. See docs/reglas-de-negocio.md, supuesto 40.
+  approvedAt      DateTime?
   rejectionReason String?
   /// Optional client-generated UUID (Idempotency-Key header): a retried upload returns this row.
   idempotencyKey  String?        @db.Uuid
