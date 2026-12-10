@@ -12,6 +12,8 @@ import { createDocumentTypeService } from './document-types/document-type-servic
 import { createDocumentTypesRouter } from './document-types/routes.js';
 import { createDocumentService } from './documents/document-service.js';
 import { createDocumentsRouter } from './documents/routes.js';
+import { createReviewRouter } from './documents/review-routes.js';
+import { createReviewService } from './documents/review-service.js';
 import type { ObjectStorage } from './storage/object-storage.js';
 import { createEmployeeService } from './employees/employee-service.js';
 import { createEmployeesRouter } from './employees/routes.js';
@@ -114,6 +116,7 @@ export function createApiModule({
   const requirements = createRequirementService({ audit, logger });
   const supervisors = createSupervisorService();
   const documents = createDocumentService({ audit, logger, storage, now });
+  const review = createReviewService({ audit, logger, now });
 
   return {
     requireAuth,
@@ -128,6 +131,7 @@ export function createApiModule({
       app.use(createClientRequirementsRouter({ requirements, requireAuth }));
       app.use(createSupervisorsRouter({ supervisors, requireAuth }));
       app.use(createDocumentsRouter({ documents, requireAuth, config }));
+      app.use(createReviewRouter({ review, requireAuth }));
     },
   };
 }

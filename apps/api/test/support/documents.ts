@@ -80,3 +80,55 @@ export async function upload(
   }
   return req;
 }
+
+type SeedStatus = 'PENDING_REVIEW' | 'APPROVED' | 'REJECTED' | 'EXPIRED';
+
+interface SeedOptions {
+  status?: SeedStatus;
+  issueDate?: string;
+  expiryDate?: string;
+  uploadedById?: string;
+  createdAt?: Date;
+  organizationId?: string;
+  documentTypeId?: string;
+}
+
+const dbDate = (value: string) => new Date(`${value}T00:00:00.000Z`);
+
+/** An employee document written straight to the database (any status, any date). No file. */
+export function seedEmployeeDocument(
+  s: Pick<DocumentsSetup, 'admin' | 'mine' | 'types'>,
+  options: SeedOptions & { employeeId?: string; medicalResult?: 'FIT' | 'UNFIT' } = {},
+) {
+  return db.employeeDocument.create({
+    data: {
+      organizationId: options.organizationId ?? s.admin.organizationId,
+      employeeId: options.employeeId ?? s.mine.id,
+      documentTypeId: options.documentTypeId ?? s.types.art.id,
+      issueDate: dbDate(options.issueDate ?? '2026-12-01'),
+      expiryDate: dbDate(options.expiryDate ?? '2027-12-01'),
+      status: options.status ?? 'PENDING_REVIEW',
+      uploadedById: options.uploadedById ?? s.admin.id,
+      medicalResult: options.medicalResult ?? null,
+      ...(options.createdAt ? { createdAt: options.createdAt } : {}),
+    },
+  });
+}
+
+/** A company document written straight to the database. */
+export function seedCompanyDocument(
+  s: Pick<DocumentsSetup, 'admin' | 'types'>,
+  options: SeedOptions = {},
+) {
+  return db.companyDocument.create({
+    data: {
+      organizationId: options.organizationId ?? s.admin.organizationId,
+      documentTypeId: options.documentTypeId ?? s.types.company.id,
+      issueDate: dbDate(options.issueDate ?? '2026-12-01'),
+      expiryDate: dbDate(options.expiryDate ?? '2027-12-01'),
+      status: options.status ?? 'PENDING_REVIEW',
+      uploadedById: options.uploadedById ?? s.admin.id,
+      ...(options.createdAt ? { createdAt: options.createdAt } : {}),
+    },
+  });
+}

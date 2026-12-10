@@ -277,7 +277,7 @@ describe('POST /api/employees/:id/documents', () => {
     const send = async (
       s: DocumentsSetup,
       fields: Record<string, string>,
-      typeKey: 'art' | 'license' = 'art',
+      typeKey: 'art' | 'license' | 'course' = 'art',
     ) => {
       const res = await upload(s.app, s.admin, `/api/employees/${s.mine.id}/documents`, {
         file: pdf,
@@ -340,11 +340,7 @@ describe('POST /api/employees/:id/documents', () => {
       // The expiry date is valid THROUGH that day: expiring today is still alive.
       const today = await send(s, { issueDate: '2026-11-01', expiryDate: TODAY_BA });
       expect(today.body.document.status).toBe('PENDING_REVIEW');
-      const noReview = await send(
-        s,
-        { issueDate: '2026-11-01', expiryDate: TODAY_BA },
-        'course',
-      );
+      const noReview = await send(s, { issueDate: '2026-11-01', expiryDate: TODAY_BA }, 'course');
       expect(noReview.body.document.status).toBe('APPROVED');
       const pastNoReview = await send(
         s,

@@ -79,39 +79,43 @@ Mapeo a **OWASP Top 10 (2021)** y áreas de **ASVS nivel 1**.
 
 Fuente única: `PERMISSIONS` en `packages/shared/src/permissions.ts`. Lo que no figura, está denegado. `SERVICE` (cuentas de máquina, Fase 6) no tiene ningún permiso todavía.
 
-| Acción (permiso)                                                      | ADMIN | HSE | SUPERVISOR | VIEWER |
-| --------------------------------------------------------------------- | :---: | :-: | :--------: | :----: |
-| Ver mi perfil (`auth.me`)                                             |  Sí   | Sí  |     Sí     |   Sí   |
-| Cambiar mi contraseña (`auth.change-password`)                        |  Sí   | Sí  |     Sí     |   Sí   |
-| Ver mis sesiones (`sessions.read-own`)                                |  Sí   | Sí  |     Sí     |   Sí   |
-| Cerrar una de mis sesiones (`sessions.revoke-own`)                    |  Sí   | Sí  |     Sí     |   Sí   |
-| Listar y ver usuarios (`users.read`)                                  |  Sí   | No  |     No     |   No   |
-| Crear usuarios / invitar (`users.create`)                             |  Sí   | No  |     No     |   No   |
-| Editar nombre y rol (`users.update`)                                  |  Sí   | No  |     No     |   No   |
-| Desactivar y reactivar (`users.deactivate`)                           |  Sí   | No  |     No     |   No   |
-| Generar enlace de recuperación (`users.recovery-link`)                |  Sí   | No  |     No     |   No   |
-| Revocar todas las sesiones de un usuario (`users.revoke-sessions`)    |  Sí   | No  |     No     |   No   |
-| Desbloquear una cuenta (`users.unlock`)                               |  Sí   | No  |     No     |   No   |
-| Listar supervisores activos (`supervisors.read`)                      |  Sí   | Sí  |     No     |   No   |
-| Ver clientes (`clients.read`)                                         |  Sí   | Sí  |     Sí     |   Sí   |
-| Crear clientes (`clients.create`)                                     |  Sí   | No  |     No     |   No   |
-| Ver empleados (`employees.read`) (1)                                  |  Sí   | Sí  |     Sí     |   Sí   |
-| Crear empleados (`employees.create`)                                  |  Sí   | Sí  |     No     |   No   |
-| Editar empleados (`employees.update`)                                 |  Sí   | Sí  |     No     |   No   |
-| Desactivar y reactivar empleados (`employees.deactivate`)             |  Sí   | Sí  |     No     |   No   |
-| Ver empleados sin supervisor (`employees.read-unassigned`)            |  Sí   | Sí  |     No     |   No   |
-| Ver tipos de documento (`document-types.read`)                        |  Sí   | Sí  |     Sí     |   Sí   |
-| Crear tipos de documento (`document-types.create`)                    |  Sí   | Sí  |     No     |   No   |
-| Editar tipos de documento (`document-types.update`)                   |  Sí   | Sí  |     No     |   No   |
-| Desactivar y reactivar tipos (`document-types.deactivate`)            |  Sí   | Sí  |     No     |   No   |
-| Ver requisitos de un cliente (`client-requirements.read`)             |  Sí   | Sí  |     Sí     |   Sí   |
-| Agregar y quitar requisitos (`client-requirements.manage`)            |  Sí   | Sí  |     No     |   No   |
-| Ver documentos de empleados (`employee-documents.read`) (2)           |  Sí   | Sí  |     Sí     |   Sí   |
-| Cargar documentos de empleados (`employee-documents.upload`) (2)      |  Sí   | Sí  |     Sí     |   No   |
-| Descargar documentos de empleados (`employee-documents.download`) (2) |  Sí   | Sí  |     Sí     |   No   |
-| Ver documentos de la empresa (`company-documents.read`)               |  Sí   | Sí  |     Sí     |   Sí   |
-| Cargar documentos de la empresa (`company-documents.upload`)          |  Sí   | Sí  |     No     |   No   |
-| Descargar documentos de la empresa (`company-documents.download`)     |  Sí   | Sí  |     No     |   No   |
+| Acción (permiso)                                                         | ADMIN | HSE | SUPERVISOR | VIEWER |
+| ------------------------------------------------------------------------ | :---: | :-: | :--------: | :----: |
+| Ver mi perfil (`auth.me`)                                                |  Sí   | Sí  |     Sí     |   Sí   |
+| Cambiar mi contraseña (`auth.change-password`)                           |  Sí   | Sí  |     Sí     |   Sí   |
+| Ver mis sesiones (`sessions.read-own`)                                   |  Sí   | Sí  |     Sí     |   Sí   |
+| Cerrar una de mis sesiones (`sessions.revoke-own`)                       |  Sí   | Sí  |     Sí     |   Sí   |
+| Listar y ver usuarios (`users.read`)                                     |  Sí   | No  |     No     |   No   |
+| Crear usuarios / invitar (`users.create`)                                |  Sí   | No  |     No     |   No   |
+| Editar nombre y rol (`users.update`)                                     |  Sí   | No  |     No     |   No   |
+| Desactivar y reactivar (`users.deactivate`)                              |  Sí   | No  |     No     |   No   |
+| Generar enlace de recuperación (`users.recovery-link`)                   |  Sí   | No  |     No     |   No   |
+| Revocar todas las sesiones de un usuario (`users.revoke-sessions`)       |  Sí   | No  |     No     |   No   |
+| Desbloquear una cuenta (`users.unlock`)                                  |  Sí   | No  |     No     |   No   |
+| Listar supervisores activos (`supervisors.read`)                         |  Sí   | Sí  |     No     |   No   |
+| Ver clientes (`clients.read`)                                            |  Sí   | Sí  |     Sí     |   Sí   |
+| Crear clientes (`clients.create`)                                        |  Sí   | No  |     No     |   No   |
+| Ver empleados (`employees.read`) (1)                                     |  Sí   | Sí  |     Sí     |   Sí   |
+| Crear empleados (`employees.create`)                                     |  Sí   | Sí  |     No     |   No   |
+| Editar empleados (`employees.update`)                                    |  Sí   | Sí  |     No     |   No   |
+| Desactivar y reactivar empleados (`employees.deactivate`)                |  Sí   | Sí  |     No     |   No   |
+| Ver empleados sin supervisor (`employees.read-unassigned`)               |  Sí   | Sí  |     No     |   No   |
+| Ver tipos de documento (`document-types.read`)                           |  Sí   | Sí  |     Sí     |   Sí   |
+| Crear tipos de documento (`document-types.create`)                       |  Sí   | Sí  |     No     |   No   |
+| Editar tipos de documento (`document-types.update`)                      |  Sí   | Sí  |     No     |   No   |
+| Desactivar y reactivar tipos (`document-types.deactivate`)               |  Sí   | Sí  |     No     |   No   |
+| Ver requisitos de un cliente (`client-requirements.read`)                |  Sí   | Sí  |     Sí     |   Sí   |
+| Agregar y quitar requisitos (`client-requirements.manage`)               |  Sí   | Sí  |     No     |   No   |
+| Ver documentos de empleados (`employee-documents.read`) (2)              |  Sí   | Sí  |     Sí     |   Sí   |
+| Cargar documentos de empleados (`employee-documents.upload`) (2)         |  Sí   | Sí  |     Sí     |   No   |
+| Descargar documentos de empleados (`employee-documents.download`) (2)    |  Sí   | Sí  |     Sí     |   No   |
+| Ver documentos de la empresa (`company-documents.read`)                  |  Sí   | Sí  |     Sí     |   Sí   |
+| Cargar documentos de la empresa (`company-documents.upload`)             |  Sí   | Sí  |     No     |   No   |
+| Descargar documentos de la empresa (`company-documents.download`)        |  Sí   | Sí  |     No     |   No   |
+| Aprobar y rechazar documentos de empleados (`employee-documents.review`) |  Sí   | Sí  |     No     |   No   |
+| Aprobar y rechazar documentos de la empresa (`company-documents.review`) |  Sí   | Sí  |     No     |   No   |
+| Ver la cola de revisión (`documents.review-queue`)                       |  Sí   | Sí  |     No     |   No   |
+| Ver documentos por vencer y vencidos (`documents.expiring`)              |  Sí   | Sí  |     No     |   No   |
 
 (1) SUPERVISOR ve **solo** los empleados que tiene asignados (el detalle de los demás responde 404; editar, desactivar y reactivar son 403 para el rol, sea cual sea el id), y DNI y CUIL salen enmascarados para SUPERVISOR y VIEWER. Ver [Datos personales de empleados](#datos-personales-de-empleados).
 
@@ -273,6 +277,7 @@ Son best-effort hoy:
 - **Cuentas** (`account-service`): aceptar invitación, pedir y completar el recupero de contraseña.
 - **Administración de usuarios** (`user-admin-service`): alta (y el intento duplicado), cambio de rol y de nombres, desactivar, activar, enlace de recupero, revocar sesiones, desbloquear.
 - **Sesión propia** (`session-service`): revocar una sesión.
+- **Revisión de documentos** (`review-service`): `*_DOCUMENT_APPROVED` y `*_DOCUMENT_REJECTED`, después de confirmar la transición. Se eligió best-effort porque el cambio de estado ya ocurrió: fallar la respuesta daría un `500` por algo que sí pasó e invitaría a reintentar, y el reintento solo podría recibir `409`. La fila guarda quién cargó el documento y si el revisor es la misma persona (`selfReview`); el motivo del rechazo queda en el documento, no en la auditoría.
 - **Carga de documentos** (`document-service`): `EMPLOYEE_DOCUMENT_UPLOADED` y `COMPANY_DOCUMENT_UPLOADED`. **No** es best-effort la auditoría de los enlaces de descarga (se escribe antes de entregar la URL; ver [Archivos](#archivos-subida-almacenamiento-y-descarga)).
 
 No hay hoy ninguna escritura de auditoría **dentro** de la misma transacción que su cambio, así que no existe un caso en que auditoría y cambio se confirmen juntos. Si en el futuro se agrega uno (por ejemplo, una acción en la que la auditoría sea parte del contrato), debe escribirse dentro de la transacción y **no** usar este mecanismo. Test: `test/audit/best-effort-audit.test.ts`.
