@@ -83,6 +83,11 @@ Hallazgos de la revisión de los arreglos (`4bc8c27..HEAD`). Ninguno es CRITICAL
   - Los tests del log de errores de Prisma usan errores fabricados; sumar uno real (un P2002 de verdad).
   - Un error que envuelva a uno de Prisma en `cause` se loguearía sin limpiar (hoy no hay ninguno).
 
+## Deuda de la revisión de la Fase 2 (tandas 3 y 4)
+
+- [ ] **PDF políglotas y contenido activo.** La validación mira solo los primeros bytes: un archivo puede empezar con `%PDF-` (o la firma de PNG o JPEG) y traer otra cosa después (un políglota), o ser un PDF con JavaScript o adjuntos. Es un límite conocido: el archivo se descarga siempre como `attachment` y con el tipo guardado, nunca se renderiza en la API. Mejora barata a evaluar: chequear también el final (`%%EOF` en PDF, el chunk `IEND` en PNG, `FF D9` en JPEG). Mejora completa a futuro: un antivirus (ClamAV) en un servicio aparte.
+- [ ] **Credenciales S3 de mínimo privilegio para la API (Fase 8).** Hoy la API usa las credenciales del storage. En producción tiene que tener un usuario propio con solo `PutObject`, `GetObject` y `DeleteObject` sobre el bucket (y el prefijo de las organizaciones), sin listar ni administrar buckets.
+
 ## Fase 4
 
 - [ ] **PRIORIDAD ALTA: el supervisor con mala señal (respuesta de refresh perdida).**
@@ -102,6 +107,7 @@ Hallazgos de la revisión de los arreglos (`4bc8c27..HEAD`). Ninguno es CRITICAL
 
 - [ ] Configurar el relay SMTP real de producción: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`/`SMTP_PASS` (como secretos) y TLS (`SMTP_SECURE=true` en el 465 o `SMTP_REQUIRE_TLS=true` en el 587; sin una de las dos la API no arranca en producción). Probar un envío real de invitación y de recuperación.
 - [ ] Configurar `TRUST_PROXY=1` en el servicio de la API de `infra/docker-compose.prod.yml` (detrás de Caddy) y verificar que las IPs reales de los clientes llegan al rate limiter y al registro de auditoría.
+- [ ] **Job de reconciliación del storage.** Comparar el bucket con `EmployeeDocument` y `CompanyDocument`: borrar los objetos sin fila de más de un día (huérfanos: `put` que terminó después del timeout de la API, borrado de compensación que falló) y detectar las filas con `fileKey` cuyo objeto no existe (la base confirmó pero la conexión se cortó y la compensación borró el archivo). Detalle en [seguridad.md](seguridad.md#archivos-subida-almacenamiento-y-descarga).
 - [ ] **Host público de descarga.** Configurar en Caddy un host (por ejemplo `archivos.<dominio>`) que haga de proxy al storage **solo** para `GET` y `HEAD` (cualquier otro método, `403`), y poner `S3_PUBLIC_ENDPOINT` con ese origen en la API. La API S3 (`S3_ENDPOINT`) queda en la red interna. Verificar que una URL firmada descarga desde afuera y que un `PUT` o un GET sin firma al host público fallan. Ojo con la firma: el host de la URL firmada es parte de lo firmado, así que Caddy tiene que reenviar el `Host` tal cual (o el storage tiene que aceptar ese host).
 
 ## Reevaluar más adelante
