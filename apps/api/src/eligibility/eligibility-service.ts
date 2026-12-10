@@ -1,0 +1,187 @@
+import type { AuthUser, EmployeeEligibilityDto, EmployeeEligibilityQuery } from '@obrador/shared';
+import { ELIGIBILITY_MAX_DAYS_BACK } from '@obrador/shared';
+import type { ScopedPrisma } from '../db/scoped-prisma.js';
+import { AppError, notFound } from '../http/errors.js';
+import { addDays, endOfDayInTimeZone, todayInTimeZone } from '../time/today-in-time-zone.js';
+import {
+  evaluateRequirements,
+  requiredTypes,
+  summarizeEligibility,
+  type EligibilityDocument,
+  type EligibilityType,
+} from './eligibility.js';
+
+/**
+ * Eligibility reads. Every query goes through the scoped client in `ctx.db`, one model per call
+ * (no `include`, no relation filters): the rules themselves are pure (eligibility.ts). Reads are
+ * not audited. A SUPERVISOR only reaches their own crew (404 otherwise, like employees).
+ */
+
+export interface EligibilityContext {
+  db: ScopedPrisma;
+  actor: AuthUser;
+}
+
+export interface EligibilityServiceDeps {
+  now: () => Date;
+}
+
+export interface EligibilityService {
+  forEmployee(
+    ctx: EligibilityContext,
+    employeeId: string,
+    query: EmployeeEligibilityQuery,
+  ): Promise<EmployeeEligibilityDto>;
+}
+
+const isoDate = (date: Date): string => date.toISOString().slice(0, 10);
+
+/**
+ * Shared by the endpoints: the date to evaluate (default today) and its end-of-day instant, both
+ * in the ORGANIZATION's time zone. The window is `today - 31 .. today`: older answers would need
+ * history we do not promise, and the future cannot be known.
+ */
+export async function resolveEvaluationDate(
+  { db, actor }: EligibilityContext,
+  now: Date,
+  requested: string | undefined,
+): Promise<{ date: string; endOfDay: Date }> {
+  const organization = await db.organization.findUniqueOrThrow({
+    where: { id: actor.organizationId },
+  });
+  const today = todayInTimeZone(organization.timezone, now);
+  const date = requested ?? today;
+  if (date > today) {
+    throw new AppError(
+      422,
+      'ELIGIBILITY_DATE_IN_FUTURE',
+      'La fecha no puede ser posterior a hoy: no se puede saber qué documentos van a estar vigentes.',
+    );
+  }
+  if (date < addDays(today, -ELIGIBILITY_MAX_DAYS_BACK)) {
+    throw new AppError(
+      422,
+      'ELIGIBILITY_DATE_TOO_OLD',
+      `La fecha no puede ser anterior a ${ELIGIBILITY_MAX_DAYS_BACK} días atrás.`,
+    );
+  }
+  return { date, endOfDay: endOfDayInTimeZone(date, organization.timezone) };
+}
+
+/** What a requirement needs from the database for one client: its types, as pure-rule inputs. */
+export async function loadRequiredTypes(db: ScopedPrisma, clientIds: string[]) {
+  const links = await db.clientRequirement.findMany({
+    where: { clientId: { in: clientIds } },
+    select: { clientId: true, documentTypeId: true },
+  });
+  const linkedIds = [...new Set(links.map((l) => l.documentTypeId))];
+  // The client's types (even deactivated ones) plus every active mandatory-for-all type.
+  const types: EligibilityType[] = await db.documentType.findMany({
+    where: { OR: [{ id: { in: linkedIds } }, { active: true, mandatoryForAll: true }] },
+    select: {
+      id: true,
+      name: true,
+      scope: true,
+      isMedical: true,
+      active: true,
+      mandatoryForAll: true,
+    },
+  });
+  const byClient = new Map<string, string[]>(clientIds.map((id) => [id, []]));
+  for (const link of links) byClient.get(link.clientId)?.push(link.documentTypeId);
+  return { types, typeIdsOf: (clientId: string) => byClient.get(clientId) ?? [] };
+}
+
+type DocRow = {
+  documentTypeId: string;
+  status: EligibilityDocument['status'];
+  issueDate: Date;
+  expiryDate: Date;
+  approvedAt: Date | null;
+};
+export const toEligibilityDocument = (
+  row: DocRow & { medicalResult?: EligibilityDocument['medicalResult'] },
+): EligibilityDocument => ({
+  documentTypeId: row.documentTypeId,
+  status: row.status,
+  issueDate: isoDate(row.issueDate),
+  expiryDate: isoDate(row.expiryDate),
+  approvedAt: row.approvedAt,
+  medicalResult: row.medicalResult ?? null,
+});
+
+const DOC_SELECT = {
+  documentTypeId: true,
+  status: true,
+  issueDate: true,
+  expiryDate: true,
+  approvedAt: true,
+} as const;
+
+export function createEligibilityService({ now }: EligibilityServiceDeps): EligibilityService {
+  return {
+    async forEmployee(ctx, employeeId, query) {
+      const { db, actor } = ctx;
+      const when = await resolveEvaluationDate(ctx, now(), query.date);
+      const employee = await db.employee.findFirst({
+        where: {
+          id: employeeId,
+          ...(actor.role === 'SUPERVISOR' ? { supervisorId: actor.id } : {}),
+        },
+        select: { id: true, active: true },
+      });
+      if (!employee) throw notFound('No encontramos al empleado.');
+      const client = await db.client.findFirst({
+        where: { id: query.clientId },
+        select: { id: true, active: true },
+      });
+      if (!client) throw notFound('No encontramos al cliente.');
+
+      const { types, typeIdsOf } = await loadRequiredTypes(db, [client.id]);
+      const required = requiredTypes({ clientTypeIds: typeIdsOf(client.id), types });
+      const idsOf = (scope: 'EMPLOYEE' | 'COMPANY') =>
+        required.filter((r) => r.type.scope === scope).map((r) => r.type.id);
+      const employeeTypeIds = idsOf('EMPLOYEE');
+      const companyTypeIds = idsOf('COMPANY');
+      const [employeeDocs, companyDocs] = await Promise.all([
+        employeeTypeIds.length === 0
+          ? []
+          : db.employeeDocument.findMany({
+              where: { employeeId: employee.id, documentTypeId: { in: employeeTypeIds } },
+              select: { ...DOC_SELECT, medicalResult: true },
+            }),
+        companyTypeIds.length === 0
+          ? []
+          : db.companyDocument.findMany({
+              where: { documentTypeId: { in: companyTypeIds } },
+              select: DOC_SELECT,
+            }),
+      ]);
+
+      const summary = summarizeEligibility({
+        employeeActive: employee.active,
+        clientActive: client.active,
+        employeeResults: evaluateRequirements(
+          required.filter((r) => r.type.scope === 'EMPLOYEE'),
+          employeeDocs.map(toEligibilityDocument),
+          when,
+        ),
+        companyResults: evaluateRequirements(
+          required.filter((r) => r.type.scope === 'COMPANY'),
+          companyDocs.map(toEligibilityDocument),
+          when,
+        ),
+      });
+      return {
+        employeeId: employee.id,
+        clientId: client.id,
+        date: when.date,
+        eligible: summary.eligible,
+        status: summary.status,
+        reason: summary.reason,
+        blockedByCompany: summary.blockedByCompany,
+        requirements: summary.requirements,
+      };
+    },
+  };
+}
