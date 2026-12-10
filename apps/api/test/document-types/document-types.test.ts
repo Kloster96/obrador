@@ -100,6 +100,18 @@ describe('POST /api/document-types', () => {
     });
   });
 
+  it('accepts mandatoryForAll on a COMPANY type (author decision, rule 21)', async () => {
+    const { app, auth } = await setup();
+
+    const res = await request(app)
+      .post('/api/document-types')
+      .set(auth)
+      .send(body({ name: 'Póliza de la empresa', scope: 'COMPANY', mandatoryForAll: true }));
+
+    expect(res.status).toBe(201);
+    expect(res.body.documentType).toMatchObject({ scope: 'COMPANY', mandatoryForAll: true });
+  });
+
   it('rejects isMedical on a COMPANY type with a stable 422 code', async () => {
     const { app, auth } = await setup();
 

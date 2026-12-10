@@ -384,7 +384,7 @@ Enmascarado: `"dni": "****5678"`, `"cuil": "**-****5678-*"`, `"personalDataMaske
 | `hireDate`     | string      | fecha `YYYY-MM-DD` (fechas imposibles como `2026-02-30` dan `400`)                                                                         |
 | `supervisorId` | uuid o null | opcional; usuario **activo** con rol `SUPERVISOR` de la organización                                                                       |
 
-Cualquier otro campo (`organizationId`, `active`, `id`, `role`…) da `400`. `201` → `{ "employee": EmployeeDto }` (el alta nace activa). Errores: `400 VALIDATION_ERROR` (los valores enviados, incluidos DNI y CUIL, no se repiten en `details`; si el DNI no coincide con los 8 dígitos del medio del CUIL, completado con ceros a la izquierda, el detalle es `{ "location": "body", "path": "dni", "message": "must be the DNI contained in the CUIL" }`), `409 EMPLOYEE_FILE_NUMBER_TAKEN`, `409 EMPLOYEE_CUIL_TAKEN`, `409 CONFLICT` (un cambio simultáneo impidió guardar y no se pudo identificar el campo; reintentá), `422 INVALID_SUPERVISOR`.
+Cualquier otro campo (`organizationId`, `active`, `id`, `role`…) da `400`. `201` → `{ "employee": EmployeeDto }` (el alta nace activa). Errores: `400 VALIDATION_ERROR` (los valores enviados, incluidos DNI y CUIL, no se repiten en `details`; si el DNI no coincide con los 8 dígitos del medio del CUIL, completado con ceros a la izquierda, el detalle es `{ "location": "body", "path": "dni", "message": "must be the DNI contained in the CUIL" }`), `409 EMPLOYEE_FILE_NUMBER_TAKEN`, `409 EMPLOYEE_CUIL_TAKEN` (también si el CUIL es de un empleado **desactivado**: para recontratarlo, reactivalo con `POST /api/employees/:id/activate` y actualizá sus datos con `PATCH`), `409 CONFLICT` (un cambio simultáneo impidió guardar y no se pudo identificar el campo; reintentá), `422 INVALID_SUPERVISOR`.
 
 #### `GET /api/employees`
 
@@ -428,14 +428,14 @@ El objeto tipo de documento (`DocumentTypeDto`):
 
 #### `POST /api/document-types`
 
-| Campo                 | Tipo             | Notas                                                                                                                                          |
-| --------------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`                | string           | 2 a 100; único en la organización **sin distinguir mayúsculas** (`ART` y `art` son el mismo)                                                   |
-| `scope`               | string           | `EMPLOYEE` (documento de una persona) o `COMPANY` (de la empresa contratista)                                                                  |
-| `defaultValidityDays` | entero, opcional | de 1 a 3650. Sin valor, el tipo no tiene vigencia fija y el vencimiento se carga al subir cada documento                                       |
-| `requiresReview`      | boolean          | por defecto `true`: los documentos de este tipo pasan por revisión                                                                             |
-| `mandatoryForAll`     | boolean          | por defecto `false`: `true` = documento general obligatorio, lo necesita todo empleado sin importar el cliente                                 |
-| `isMedical`           | boolean          | por defecto `false`: tipo médico (no acepta archivo, solo resultado y fechas; se aplica en la carga de documentos). Solo con `scope: EMPLOYEE` |
+| Campo                 | Tipo             | Notas                                                                                                                                                     |
+| --------------------- | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`                | string           | 2 a 100; único en la organización **sin distinguir mayúsculas** (`ART` y `art` son el mismo)                                                              |
+| `scope`               | string           | `EMPLOYEE` (documento de una persona) o `COMPANY` (de la empresa contratista)                                                                             |
+| `defaultValidityDays` | entero, opcional | de 1 a 3650. Sin valor, el tipo no tiene vigencia fija y el vencimiento se carga al subir cada documento                                                  |
+| `requiresReview`      | boolean          | por defecto `true`: los documentos de este tipo pasan por revisión                                                                                        |
+| `mandatoryForAll`     | boolean          | por defecto `false`: `true` = documento general obligatorio, lo necesita todo empleado (o la empresa, si el alcance es `COMPANY`) sin importar el cliente |
+| `isMedical`           | boolean          | por defecto `false`: tipo médico (no acepta archivo, solo resultado y fechas; se aplica en la carga de documentos). Solo con `scope: EMPLOYEE`            |
 
 Cualquier otro campo (`organizationId`, `active`, `id`…) da `400`. `201` → `{ "documentType": DocumentTypeDto }` (nace activo). Errores: `400 VALIDATION_ERROR`, `409 DOCUMENT_TYPE_NAME_TAKEN`, `422 DOCUMENT_TYPE_MEDICAL_REQUIRES_EMPLOYEE_SCOPE`.
 
