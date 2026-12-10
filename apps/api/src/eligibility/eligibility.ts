@@ -28,10 +28,11 @@ import type {
  * Why a requirement is blocking, most specific first:
  *  MEDICAL_NOT_FIT  an approved-by-D document covering D says UNFIT;
  *  PENDING_REVIEW   a document covering D waits for review, or was only approved after D;
- *  EXPIRED          documents exist (approved by D, or swept by the job without ever being
- *                   approved) but none covers D;
- *  REJECTED         every document was rejected;
- *  MISSING          there is none.
+ *  EXPIRED          a non-rejected document expired before D and was approved by the end of D (or
+ *                   never approved: swept by the job, or pending and about to be);
+ *  REJECTED         a document issued by D was rejected;
+ *  MISSING          nothing else: no document, or only documents issued after D (never valid for
+ *                   D).
  * Medical documents are filtered to FIT BEFORE choosing the best one, so an UNFIT with a later
  * expiry never shadows a valid FIT.
  */
@@ -144,8 +145,17 @@ function evaluateOne(
     covers(d, date) &&
     (d.status === 'PENDING_REVIEW' || (d.approvedAt !== null && !approvedByEndOfDay(d, endOfDay)));
   if (docs.some(waiting)) return blocking('PENDING_REVIEW');
-  if (docs.some((d) => d.status !== 'REJECTED')) return blocking('EXPIRED');
-  if (docs.length > 0) return blocking('REJECTED');
+  // EXPIRED only for a document that was valid at some point before D and ran out: its expiry is
+  // before D and it was approved by the end of D, or never approved (swept by the job, or pending
+  // and about to be). A document issued after D never was valid for D, so it says nothing about D.
+  const expiredBy = (d: EligibilityDocument) =>
+    d.status !== 'REJECTED' &&
+    d.expiryDate < date &&
+    (d.approvedAt === null || approvedByEndOfDay(d, endOfDay));
+  if (docs.some(expiredBy)) return blocking('EXPIRED');
+  if (docs.some((d) => d.status === 'REJECTED' && d.issueDate <= date)) {
+    return blocking('REJECTED');
+  }
   return blocking('MISSING');
 }
 

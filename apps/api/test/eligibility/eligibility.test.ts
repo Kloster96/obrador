@@ -67,7 +67,38 @@ describe('a single requirement: validity rule', () => {
       [doc('a', { approvedAt: new Date('2026-12-20T12:00:00Z') })],
       'PENDING_REVIEW',
     ],
-    ['issueDate after D', [doc('a', { issueDate: '2026-12-06' })], 'EXPIRED'],
+    [
+      'approved doc issued after D only: it never was valid for D, so MISSING (not EXPIRED)',
+      [doc('a', { issueDate: '2026-12-06' })],
+      'MISSING',
+    ],
+    [
+      'past D before the first document was issued is MISSING',
+      [
+        doc('a'),
+        doc('a', { status: 'EXPIRED', issueDate: '2025-11-01', expiryDate: '2026-10-31' }),
+      ],
+      'MISSING',
+      '2025-06-01',
+    ],
+    [
+      'pending renewal issued after D plus an old approved doc expired before D: EXPIRED (the old one)',
+      [
+        doc('a', { status: 'EXPIRED', issueDate: '2025-11-01', expiryDate: '2026-12-01' }),
+        doc('a', { status: 'PENDING_REVIEW', approvedAt: null, issueDate: '2026-12-08' }),
+      ],
+      'EXPIRED',
+    ],
+    [
+      'pending doc issued after D only is MISSING',
+      [doc('a', { status: 'PENDING_REVIEW', approvedAt: null, issueDate: '2026-12-08' })],
+      'MISSING',
+    ],
+    [
+      'rejected doc plus an approved one issued after D: REJECTED',
+      [doc('a', { status: 'REJECTED', approvedAt: null }), doc('a', { issueDate: '2026-12-08' })],
+      'REJECTED',
+    ],
     ['D after expiry', [doc('a', { expiryDate: '2026-12-04' })], 'EXPIRED'],
     [
       'approved then expired, D after its expiry',
@@ -85,6 +116,11 @@ describe('a single requirement: validity rule', () => {
       'EXPIRED',
     ],
     ['only rejected', [doc('a', { status: 'REJECTED', approvedAt: null })], 'REJECTED'],
+    [
+      'rejected doc issued after D only is MISSING',
+      [doc('a', { status: 'REJECTED', approvedAt: null, issueDate: '2026-12-08' })],
+      'MISSING',
+    ],
     ['no documents', [], 'MISSING'],
     ['documents of another type are ignored', [doc('zzz')], 'MISSING'],
     [
@@ -108,8 +144,8 @@ describe('a single requirement: validity rule', () => {
     ],
   ];
 
-  it.each(cases)('%s', (_name, docs, expected) => {
-    const result = run(T, docs);
+  it.each(cases)('%s', (_name, docs, expected, date = D) => {
+    const result = run(T, docs, date);
     expect(result.status === 'OK' ? 'OK' : result.reason).toBe(expected);
   });
 
