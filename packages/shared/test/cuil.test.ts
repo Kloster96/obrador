@@ -46,9 +46,9 @@ describe('normalizeDni', () => {
 });
 
 describe('maskCuil / maskDni', () => {
-  it('keeps the prefix, the last four digits of the number and the check digit', () => {
-    expect(maskCuil('20-12345678-6')).toBe('20-****5678-6');
-    expect(maskCuil('27-23456789-1')).toBe('27-****6789-1');
+  it('keeps only the last four digits of the number: prefix and check digit are hidden', () => {
+    expect(maskCuil('20-12345678-6')).toBe('**-****5678-*');
+    expect(maskCuil('27-23456789-1')).toBe('**-****6789-*');
   });
 
   it('keeps only the last four digits of a DNI', () => {

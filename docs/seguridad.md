@@ -107,7 +107,7 @@ El DNI y el CUIL son datos personales (Ley 25.326): se muestran completos solo a
 | Listado (`GET /api/employees`)     | enmascarado | enmascarado         |
 | Detalle (`GET /api/employees/:id`) | completo    | enmascarado         |
 
-Máscaras: CUIL `20-12345678-6` se ve `20-****5678-6` (prefijo, últimos 4 dígitos del número y verificador); DNI `12345678` se ve `****5678` (últimos 4). Si un valor no tiene el formato esperado, la máscara lo oculta entero. Los valores completos nunca van a los logs (pino los redacta) ni a la auditoría (la lista de campos permitidos no los incluye).
+Máscaras: CUIL `20-12345678-6` se ve `**-****5678-*` (solo los últimos 4 dígitos del número: el prefijo y el verificador también se ocultan, porque junto con esos 4 dígitos acotan mucho el CUIL completo); DNI `12345678` se ve `****5678` (últimos 4). Si un valor no tiene el formato esperado, la máscara lo oculta entero. Los valores completos nunca van a los logs (pino los redacta) ni a la auditoría (la lista de campos permitidos no los incluye).
 
 Rutas públicas (sin sesión): `POST /api/auth/login`, `refresh`, `logout`, `forgot-password`, `reset-password`, `accept-invite` y `GET /health`. La lista de rutas públicas está en `test/route-guards.test.ts`: agregar una es una decisión explícita.
 

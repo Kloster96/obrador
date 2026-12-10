@@ -360,7 +360,7 @@ El objeto empleado (`EmployeeDto`):
 }
 ```
 
-Enmascarado: `"dni": "****5678"`, `"cuil": "20-****5678-6"`, `"personalDataMasked": true`.
+Enmascarado: `"dni": "****5678"`, `"cuil": "**-****5678-*"`, `"personalDataMasked": true`.
 
 #### `POST /api/employees`
 

@@ -73,7 +73,7 @@ export interface EmployeeDto {
   lastName: string;
   /** Full or masked (`****5678`) depending on the viewer's role; see `personalDataMasked`. */
   dni: string;
-  /** Full or masked (`20-****5678-6`) depending on the viewer's role. */
+  /** Full or masked (`**-****5678-*`) depending on the viewer's role. */
   cuil: string;
   /** True when `dni` and `cuil` are masked for this response. */
   personalDataMasked: boolean;

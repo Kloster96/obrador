@@ -39,11 +39,14 @@ export function normalizeDni(input: string): string | null {
   return /^\d{7,8}$/.test(digits) ? digits : null;
 }
 
-/** `20-12345678-6` -> `20-****5678-6`: prefix, last four digits of the number and check digit. */
+/**
+ * `20-12345678-6` -> `**-****5678-*`: only the last four digits of the number. The prefix and the
+ * check digit are hidden too: with them, the last four digits narrow the full CUIL down a lot.
+ */
 export function maskCuil(cuil: string): string {
-  const match = /^(\d{2})-\d{4}(\d{4})-(\d)$/.exec(cuil);
+  const match = /^\d{2}-\d{4}(\d{4})-\d$/.exec(cuil);
   // Fail closed: a value that is not canonical is hidden entirely rather than echoed back.
-  return match ? `${match[1]}-****${match[2]}-${match[3]}` : '****';
+  return match ? `**-****${match[1]}-*` : '****';
 }
 
 /** `12345678` -> `****5678`: only the last four digits. */

@@ -124,7 +124,7 @@ describe('DNI and CUIL masking', () => {
       expect(JSON.stringify(list.body), user.role).not.toContain(mine.cuil);
       expect(JSON.stringify(list.body), user.role).not.toContain(mine.dni);
     }
-    expect(maskCuil(mine.cuil)).toMatch(/^\d{2}-\*{4}\d{4}-\d$/);
+    expect(maskCuil(mine.cuil)).toMatch(/^\*{2}-\*{4}\d{4}-\*$/);
   });
 
   it('shows them in full in the detail to ADMIN and HSE only', async () => {
