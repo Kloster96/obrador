@@ -12,6 +12,7 @@ import {
 import type { AuditService } from '../audit/audit-service.js';
 import { bestEffortAudit } from '../audit/best-effort.js';
 import type { ClientInfo } from '../auth/auth-service.js';
+import { escapeLike } from '../db/escape-like.js';
 import type { ScopedPrisma } from '../db/scoped-prisma.js';
 import { AppError, notFound } from '../http/errors.js';
 
@@ -105,7 +106,8 @@ export function createDocumentTypeService(deps: DocumentTypeServiceDeps): Docume
     const others = excludeId === undefined ? {} : { NOT: { id: excludeId } };
     if (
       await db.documentType.findFirst({
-        where: { name: { equals: name, mode: 'insensitive' }, ...others },
+        // `equals` + insensitive becomes ILIKE: escape the wildcards so "A%" never matches "ART".
+        where: { name: { equals: escapeLike(name), mode: 'insensitive' }, ...others },
       })
     ) {
       throw NAME_TAKEN();

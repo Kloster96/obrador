@@ -105,6 +105,26 @@ describe('SUPERVISOR sees only the employees assigned to them', () => {
     const none = await request(app).get('/api/employees?search=zzzzzz').set(auth);
     expect(none.body.meta.total).toBe(0);
   });
+
+  it('treats %, _ and \\ in the search as literal characters, not wildcards', async () => {
+    const { app, admin } = await setup();
+    const org = { organizationId: admin.organizationId };
+    const literal = await createTestEmployee(db, { ...org, fileNumber: 'A_1%' });
+    await createTestEmployee(db, { ...org, fileNumber: 'AB12' });
+    await createTestEmployee(db, { ...org, lastName: 'Back\\slash' });
+    const { auth } = await signIn(app, admin);
+    const ids = async (search: string) =>
+      (
+        await request(app)
+          .get(`/api/employees?search=${encodeURIComponent(search)}`)
+          .set(auth)
+      ).body.data.map((e: { id: string }) => e.id);
+
+    expect(await ids('A_1')).toEqual([literal.id]); // `_` would also match AB12
+    expect(await ids('%')).toEqual([literal.id]); // `%` would match everyone
+    expect(await ids('_')).toEqual([literal.id]);
+    expect(await ids('\\')).toHaveLength(1);
+  });
 });
 
 describe('DNI and CUIL masking', () => {

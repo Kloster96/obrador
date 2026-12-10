@@ -134,6 +134,25 @@ describe('POST /api/document-types', () => {
     expect(await db.documentType.count()).toBe(1);
   });
 
+  it('treats %, _ and \\ in a name as literal characters in the case-insensitive check', async () => {
+    const { app, auth } = await setup();
+    for (const name of ['Curso altura', 'ART']) {
+      await request(app).post('/api/document-types').set(auth).send(body({ name })).expect(201);
+    }
+
+    for (const name of ['Curso_altura', 'A%', 'AR_', 'Curso\\altura']) {
+      const res = await request(app).post('/api/document-types').set(auth).send(body({ name }));
+      expect(res.status, name).toBe(201);
+    }
+    // A real case-insensitive duplicate of a name with wildcards is still a conflict.
+    const dup = await request(app)
+      .post('/api/document-types')
+      .set(auth)
+      .send(body({ name: 'curso_ALTURA' }));
+    expect(dup.status).toBe(409);
+    expect(dup.body.error.code).toBe('DOCUMENT_TYPE_NAME_TAKEN');
+  });
+
   it('lets two organizations have a type with the same name', async () => {
     const { app, auth } = await setup();
     const other = await signIn(app, await createTestUser(db, { label: 'beto' }));
