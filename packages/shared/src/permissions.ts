@@ -53,6 +53,12 @@ export const PERMISSIONS = {
   'company-documents.read': EVERY_HUMAN_ROLE,
   'company-documents.upload': [ADMIN, HSE],
   'company-documents.download': [ADMIN, HSE],
+  // Review (approve / reject) of uploaded documents. Only a PENDING_REVIEW document can be reviewed.
+  'employee-documents.review': [ADMIN, HSE],
+  'company-documents.review': [ADMIN, HSE],
+  // Work queues of the reviewers: what waits for review, and what is about to expire (or did).
+  'documents.review-queue': [ADMIN, HSE],
+  'documents.expiring': [ADMIN, HSE],
 } as const satisfies Record<string, readonly Role[]>;
 
 export type Permission = keyof typeof PERMISSIONS;
