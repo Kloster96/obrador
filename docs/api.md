@@ -108,6 +108,7 @@ Leyenda de permiso: **pública** = sin sesión (protegida por token de un solo u
 | `GET /api/clients`                                           | `clients.read`               | 200   |
 | `POST /api/employees`                                        | `employees.create`           | 201   |
 | `GET /api/employees`                                         | `employees.read`             | 200   |
+| `GET /api/employees/unassigned`                              | `employees.read-unassigned`  | 200   |
 | `GET /api/employees/:id`                                     | `employees.read`             | 200   |
 | `PATCH /api/employees/:id`                                   | `employees.update`           | 200   |
 | `POST /api/employees/:id/deactivate`                         | `employees.deactivate`       | 200   |
@@ -388,6 +389,10 @@ Cualquier otro campo (`organizationId`, `active`, `id`, `role`…) da `400`. `20
 #### `GET /api/employees`
 
 Query: `page`, `limit` (ver [paginación](#paginación)), `active` (`true` o `false`), `supervisorId` (uuid) y `search` (palabras que se buscan, sin distinguir mayúsculas, en nombre, apellido y legajo; todas tienen que coincidir; `%`, `_` y `\` se buscan como caracteres literales, no como comodines). `200` → `{ "data": [EmployeeDto], "meta": { … } }`, ordenado por apellido y nombre. Siempre con DNI y CUIL enmascarados. Para SUPERVISOR el resultado se limita a sus empleados, sin importar los filtros.
+
+#### `GET /api/employees/unassigned`
+
+Empleados **sin supervisor** (por ejemplo, porque el suyo se desactivó o cambió de rol), para reasignarlos. Solo ADMIN y HSE (`employees.read-unassigned`); SUPERVISOR y VIEWER reciben `403`. Query: `page`, `limit` y `active` (`true` o `false`); cualquier otro parámetro (incluido `supervisorId` o `search`) da `400`. `200` → `{ "data": [EmployeeDto], "meta": { … } }`, ordenado por apellido y nombre, con DNI y CUIL enmascarados como todo listado.
 
 #### `GET /api/employees/:id`
 

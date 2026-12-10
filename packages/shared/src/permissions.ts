@@ -33,6 +33,8 @@ export const PERMISSIONS = {
   'employees.create': [ADMIN, HSE],
   'employees.update': [ADMIN, HSE],
   'employees.deactivate': [ADMIN, HSE],
+  // Employees without supervisor (e.g. theirs was deactivated), to reassign them.
+  'employees.read-unassigned': [ADMIN, HSE],
   // Document types (the catalogue of documents the organization asks for). `scope` and
   // `isMedical` never change after creation.
   'document-types.read': EVERY_HUMAN_ROLE,

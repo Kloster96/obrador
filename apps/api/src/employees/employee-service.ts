@@ -10,6 +10,7 @@ import {
   type EmployeeDto,
   type EmployeeListResponse,
   type ListEmployeesQuery,
+  type ListUnassignedEmployeesQuery,
   type UpdateEmployeeBody,
 } from '@obrador/shared';
 import type { AuditService } from '../audit/audit-service.js';
@@ -43,6 +44,11 @@ export interface EmployeeServiceDeps {
 export interface EmployeeService {
   create(ctx: EmployeeContext, body: CreateEmployeeBody): Promise<EmployeeDto>;
   list(ctx: EmployeeContext, query: ListEmployeesQuery): Promise<EmployeeListResponse>;
+  /** Employees with no supervisor (ADMIN and HSE, enforced by the route), to reassign them. */
+  listUnassigned(
+    ctx: EmployeeContext,
+    query: ListUnassignedEmployeesQuery,
+  ): Promise<EmployeeListResponse>;
   get(ctx: EmployeeContext, id: string): Promise<EmployeeDto>;
   update(ctx: EmployeeContext, id: string, body: UpdateEmployeeBody): Promise<EmployeeDto>;
   deactivate(ctx: EmployeeContext, id: string): Promise<EmployeeDto>;
@@ -231,6 +237,27 @@ export function createEmployeeService(deps: EmployeeServiceDeps): EmployeeServic
       }
       await record(ctx, 'EMPLOYEE_CREATED', created.id, { after: auditSnapshot(created) });
       return toEmployeeDto(created, maskedFor(actor));
+    },
+
+    async listUnassigned({ db }, query) {
+      const where = {
+        supervisorId: null,
+        ...(query.active === undefined ? {} : { active: query.active }),
+      };
+      const [rows, total] = await Promise.all([
+        db.employee.findMany({
+          where,
+          orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }, { id: 'asc' }],
+          skip: (query.page - 1) * query.limit,
+          take: query.limit,
+        }),
+        db.employee.count({ where }),
+      ]);
+      // Like every list: never a full DNI or CUIL.
+      return {
+        data: rows.map((row) => toEmployeeDto(row, true)),
+        meta: buildPageMeta(query, total),
+      };
     },
 
     async list({ db, actor }, query) {

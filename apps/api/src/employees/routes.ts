@@ -3,9 +3,11 @@ import {
   createEmployeeBodySchema,
   idParamsSchema,
   listEmployeesQuerySchema,
+  listUnassignedEmployeesQuerySchema,
   updateEmployeeBodySchema,
   type CreateEmployeeBody,
   type ListEmployeesQuery,
+  type ListUnassignedEmployeesQuery,
   type UpdateEmployeeBody,
 } from '@obrador/shared';
 import { requireAuthContext, requirePermission } from '../auth/guards.js';
@@ -51,6 +53,22 @@ export function createEmployeesRouter({ employees, requireAuth }: EmployeesRoute
     validate({ query: listEmployeesQuerySchema }),
     async (req, res) => {
       res.json(await employees.list(ctxOf(req), req.validated.query as ListEmployeesQuery));
+    },
+  );
+
+  // Declared BEFORE /api/employees/:id, which would otherwise take "unassigned" as an id.
+  router.get(
+    '/api/employees/unassigned',
+    requireAuth,
+    requirePermission('employees.read-unassigned'),
+    validate({ query: listUnassignedEmployeesQuerySchema }),
+    async (req, res) => {
+      res.json(
+        await employees.listUnassigned(
+          ctxOf(req),
+          req.validated.query as ListUnassignedEmployeesQuery,
+        ),
+      );
     },
   );
 

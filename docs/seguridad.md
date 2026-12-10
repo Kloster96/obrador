@@ -90,6 +90,7 @@ Fuente única: `PERMISSIONS` en `packages/shared/src/permissions.ts`. Lo que no 
 | Crear empleados (`employees.create`)                               |  Sí   | Sí  |     No     |   No   |
 | Editar empleados (`employees.update`)                              |  Sí   | Sí  |     No     |   No   |
 | Desactivar y reactivar empleados (`employees.deactivate`)          |  Sí   | Sí  |     No     |   No   |
+| Ver empleados sin supervisor (`employees.read-unassigned`)         |  Sí   | Sí  |     No     |   No   |
 | Ver tipos de documento (`document-types.read`)                     |  Sí   | Sí  |     Sí     |   Sí   |
 | Crear tipos de documento (`document-types.create`)                 |  Sí   | Sí  |     No     |   No   |
 | Editar tipos de documento (`document-types.update`)                |  Sí   | Sí  |     No     |   No   |

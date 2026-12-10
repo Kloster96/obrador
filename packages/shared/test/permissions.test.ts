@@ -89,8 +89,8 @@ describe('permission matrix (role x action)', () => {
     expect(hasPermission(ROLES.SERVICE, 'client-requirements.read')).toBe(false);
   });
 
-  it('lets only ADMIN and HSE list supervisors', () => {
-    for (const permission of ['supervisors.read'] as const) {
+  it('lets only ADMIN and HSE list supervisors and the employees without one', () => {
+    for (const permission of ['supervisors.read', 'employees.read-unassigned'] as const) {
       for (const role of [ROLES.ADMIN, ROLES.HSE]) {
         expect(hasPermission(role, permission), `${role} ${permission}`).toBe(true);
       }

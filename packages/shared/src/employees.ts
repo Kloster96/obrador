@@ -79,9 +79,15 @@ export const listEmployeesQuerySchema = paginationQuerySchema
   })
   .strict();
 
+/** Employees without supervisor: only pagination and `active` (no supervisor or search filter). */
+export const listUnassignedEmployeesQuerySchema = paginationQuerySchema
+  .extend({ active: booleanQuery.optional() })
+  .strict();
+
 export type CreateEmployeeBody = z.infer<typeof createEmployeeBodySchema>;
 export type UpdateEmployeeBody = z.infer<typeof updateEmployeeBodySchema>;
 export type ListEmployeesQuery = z.infer<typeof listEmployeesQuerySchema>;
+export type ListUnassignedEmployeesQuery = z.infer<typeof listUnassignedEmployeesQuerySchema>;
 
 export interface EmployeeDto {
   id: string;
