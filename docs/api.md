@@ -146,6 +146,8 @@ Leyenda de permiso: **pública** = sin sesión (protegida por token de un solo u
 | `POST /api/company-documents`                                | `company-documents.upload`    | 201   |
 | `GET /api/company-documents`                                 | `company-documents.read`      | 200   |
 | `GET /api/company-documents/:id/download`                    | `company-documents.download`  | 200   |
+| `GET /api/employees/:id/eligibility`                         | `eligibility.read`            | 200   |
+| `GET /api/eligibility/matrix`                                | `eligibility.matrix`          | 200   |
 
 Todas las rutas autenticadas pueden dar además `401 UNAUTHENTICATED` y `403 FORBIDDEN`; no se repiten abajo.
 
@@ -607,6 +609,64 @@ Los campos del empleado son `null` en los documentos de la empresa. **Nunca** in
 #### `GET /api/documents/expiring`
 
 Documentos por vencer y vencidos: la base del flujo de avisos de n8n (los umbrales 30/15/7/0 se definen en la fase de automatización). Solo ADMIN y HSE. Query: `kind` (**obligatorio**), `days` (0 a 365, por defecto 30), `includeExpired` (`true` por defecto), `includeSuperseded` (`false` por defecto), `page`, `limit`. Devuelve los `APPROVED` con `expiryDate` de hoy a `hoy + days` (inclusive; "hoy" en la zona horaria de la organización) y, con `includeExpired=true`, también los `EXPIRED`. Los `APPROVED` cuya fecha ya pasó pero el job todavía no marcó (hasta una hora) se listan igual, con `daysToExpiry` negativo. Orden: vencimiento ascendente. Misma forma de respuesta que la cola de revisión. Por defecto **no** lista los documentos **reemplazados**: los que tienen otro documento del mismo empleado y tipo (en la empresa, del mismo tipo) `APPROVED`, vigente hoy y con un vencimiento **posterior**. Así un ART vencido o por vencer que ya se renovó no aparece como pendiente de aviso. Un documento pendiente o rechazado no reemplaza a nadie, y dos con el mismo vencimiento no se reemplazan entre sí. Con `includeSuperseded=true` vuelve todo el historial de la ventana. El filtro corre en la base dentro del mismo `where` de la página y del total, así que la paginación es exacta: primero se leen los documentos vigentes (solo columnas, sin relaciones), se elige el mejor de cada empleado y tipo, y cada grupo se vuelve una condición `NOT (mismo empleado, mismo tipo, vence antes que el mejor)` (supuesto 33).
+
+### Habilitación
+
+Responde "¿puede trabajar este empleado para este cliente en esta fecha?". Solo lectura, sin auditoría. Las reglas están en [reglas-de-negocio.md](reglas-de-negocio.md) (supuestos 35 a 43). La habilitación es binaria (`ELIGIBLE` / `INELIGIBLE`), no hay estado "por vencer".
+
+#### `GET /api/employees/:id/eligibility`
+
+Query: `clientId` (**obligatorio**, UUID) y `date` (`YYYY-MM-DD`, opcional: por defecto hoy en la zona de la organización; hasta 31 días atrás, nunca futura). SUPERVISOR solo para su cuadrilla. Respuesta `200`:
+
+```json
+{
+  "eligibility": {
+    "employeeId": "…",
+    "clientId": "…",
+    "date": "2026-12-09",
+    "eligible": false,
+    "status": "INELIGIBLE",
+    "reason": "MISSING",
+    "blockedByCompany": false,
+    "requirements": [
+      {
+        "documentTypeId": "…",
+        "documentTypeName": "Seguro ART",
+        "scope": "EMPLOYEE",
+        "source": "CLIENT",
+        "status": "BLOCKING",
+        "reason": "MISSING"
+      }
+    ]
+  }
+}
+```
+
+`source` es `CLIENT`, `MANDATORY` (obligatorio para todos) o `BOTH`. Un requisito `OK` trae `expiryDate`; uno `BLOCKING`, `reason` (`MEDICAL_NOT_FIT`, `PENDING_REVIEW`, `EXPIRED`, `REJECTED` o `MISSING`). `reason` del resultado es el del primer requisito bloqueante (los de empresa primero), o `EMPLOYEE_INACTIVE` / `CLIENT_INACTIVE`; `null` si está habilitado. Errores: `404` (empleado o cliente inexistente, de otra organización, o un empleado ajeno para un SUPERVISOR), `422 ELIGIBILITY_DATE_TOO_OLD`, `422 ELIGIBILITY_DATE_IN_FUTURE`, `400`.
+
+#### `GET /api/eligibility/matrix`
+
+Query: `date` (igual que arriba), `clientId` (opcional: una sola columna, aunque el cliente esté inactivo), `page`, `limit` (máximo 100) e `includeInactive` (`false` por defecto). Filas: empleados (solo id, legajo, nombre y apellido: **nunca** DNI ni CUIL); columnas: clientes activos, hasta 50 (`422 ELIGIBILITY_TOO_MANY_CLIENTS` si hay más: filtrá con `clientId`). Respuesta `200`:
+
+```json
+{
+  "date": "2026-12-09",
+  "clients": [{ "id": "…", "name": "Cliente A" }],
+  "data": [
+    {
+      "employeeId": "…",
+      "fileNumber": "L-0001",
+      "firstName": "…",
+      "lastName": "…",
+      "active": true,
+      "cells": { "<clientId>": { "eligible": false, "blockingCount": 1, "reason": "MISSING" } }
+    }
+  ],
+  "meta": { "page": 1, "limit": 20, "total": 1, "totalPages": 1 }
+}
+```
+
+SUPERVISOR ve solo las filas de su cuadrilla. También da `422 ELIGIBILITY_DATE_*` y `404` si `clientId` no existe.
 
 ## Auditoría de estos endpoints
 

@@ -108,6 +108,8 @@ Hallazgos de la revisión de los arreglos (`89d23da..HEAD`). Ninguno es CRITICAL
 
 ## Fase 4
 
+- [ ] **El control de horas tiene que usar la habilitación.** Al cargar o aprobar un parte, la compuerta llama al **mismo** servicio de habilitación (`eligibility-service`) con `date` = la fecha del parte (tiene que estar dentro de los 31 días que admite la ventana, supuesto 41) y el cliente de la obra; no reimplementa la regla ni usa solo `status`. Un parte de más de 31 días necesita decidir qué hacer (rechazar la carga, o ampliar la ventana a propósito).
+
 - [ ] **PRIORIDAD ALTA: el supervisor con mala señal (respuesta de refresh perdida).**
   - **Escenario:** el servidor confirma una rotación del refresh token pero la respuesta no llega al celular (cobertura débil, o el `503 REQUEST_TIMEOUT` salta después de que la base ya escribió). El cliente sigue con el token viejo. Un reintento dentro de los 30 s recibe la gracia (solo un access token, la cookie no se actualiza); unos 15 minutos después el siguiente refresh presenta ese token viejo fuera de la gracia, el servidor lo toma como reuso, **revoca la sesión y desloguea a la persona**, y se escribe una **alarma falsa** `AUTH_REFRESH_REUSE_DETECTED` en la auditoría (detalle en [seguridad.md](seguridad.md#d-el-período-de-gracia-de-30-s-del-refresh)).
   - **Por qué importa:** los supervisores en obra, con cobertura débil, son el usuario principal del sistema. Quedar deslogueado en el campo a mitad del trabajo, y llenar la auditoría de alarmas falsas que tapan los reusos reales, son justo los costos que no podemos aceptar a largo plazo.
