@@ -41,6 +41,11 @@ export const AUDIT_ACTIONS = [
   'DOCUMENT_TYPE_ACTIVATED',
   'CLIENT_REQUIREMENT_ADDED',
   'CLIENT_REQUIREMENT_REMOVED',
+  'EMPLOYEE_DOCUMENT_UPLOADED',
+  'COMPANY_DOCUMENT_UPLOADED',
+  /** A presigned download URL was issued (the access trail of personal documents). */
+  'EMPLOYEE_DOCUMENT_DOWNLOAD_LINK_ISSUED',
+  'COMPANY_DOCUMENT_DOWNLOAD_LINK_ISSUED',
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
@@ -80,6 +85,14 @@ const ALLOWED_FIELDS = new Set([
   // Client requirements (which client requires which document type)
   'clientId',
   'documentTypeId',
+  // Documents: metadata only. NEVER add file contents, the storage key or the hash.
+  'employeeId',
+  'status',
+  'mimeType',
+  'sizeBytes',
+  'issueDate',
+  'expiryDate',
+  'medicalResult',
 ]);
 
 const MAX_STRING_LENGTH = 255;

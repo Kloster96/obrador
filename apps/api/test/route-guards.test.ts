@@ -130,6 +130,12 @@ describe('route enumeration', () => {
         'GET /api/clients/:clientId/requirements',
         'POST /api/clients/:clientId/requirements',
         'DELETE /api/clients/:clientId/requirements/:documentTypeId',
+        'POST /api/employees/:id/documents',
+        'GET /api/employees/:id/documents',
+        'GET /api/employee-documents/:id/download',
+        'POST /api/company-documents',
+        'GET /api/company-documents',
+        'GET /api/company-documents/:id/download',
       ]),
     );
   });

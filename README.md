@@ -99,12 +99,12 @@ Todo escucha solo en `127.0.0.1`.
 npm run format:check
 npm run lint
 npm run typecheck
-npm test                                 # necesita Postgres levantado y DATABASE_URL en .env
+npm test                                 # necesita Postgres y RustFS levantados y DATABASE_URL y S3_* en .env
 npm run test:coverage -w @obrador/api    # con cobertura
 npm run build
 ```
 
-Los tests de la API usan una base **aparte**, `obrador_test`: el setup global la crea (si el usuario puede crear bases) y le aplica las migraciones. Nunca corren contra la base de desarrollo `obrador`.
+Los tests de la API usan una base **aparte**, `obrador_test`: el setup global la crea (si el usuario puede crear bases) y le aplica las migraciones. Nunca corren contra la base de desarrollo `obrador`. Un test de integración (`test/storage/s3-storage.test.ts`) habla con el **RustFS real** de Docker Compose (sube, firma, descarga y borra un objeto, creando el bucket si no existe): si el storage no está levantado o faltan las variables `S3_*`, **falla** en vez de saltearse. El resto de los tests usa un storage en memoria.
 
 ## Documentación
 
@@ -112,7 +112,7 @@ Los tests de la API usan una base **aparte**, `obrador_test`: el setup global la
 
 ## CI
 
-GitHub Actions corre dos jobs en cada push y pull request: `verify` (lint, typecheck, tests con Postgres como service, build y `npm audit --audit-level=high`) y `gitleaks` (busca secretos en todo el historial).
+GitHub Actions corre dos jobs en cada push y pull request: `verify` (lint, typecheck, tests con Postgres y RustFS como services, build y `npm audit --audit-level=high`) y `gitleaks` (busca secretos en todo el historial).
 
 > Por qué gitleaks corre como CLI y no con `gitleaks-action`: la acción arma un rango de commits `antes..después` a partir del evento del push, y en el primer push de una rama ese "antes" no existe (`0000…`), así que `git log` fallaba y escaneaba 0 bytes. El CLI, fijado en la versión 8.24.3 y con checksum verificado, escanea el historial completo y no depende del evento.
 

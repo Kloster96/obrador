@@ -6,6 +6,7 @@ import { createPasswordHasher, hashProfileFor } from './auth/password-hasher.js'
 import { createApiModule } from './composition.js';
 import { createPrismaClient } from './db/client.js';
 import { createSmtpMailer } from './mail/smtp-mailer.js';
+import { createS3Storage } from './storage/s3-storage.js';
 
 function main(): void {
   let env;
@@ -37,6 +38,14 @@ function main(): void {
       ...(env.SMTP_USER !== undefined && env.SMTP_PASS !== undefined
         ? { user: env.SMTP_USER, pass: env.SMTP_PASS }
         : {}),
+    }),
+    storage: createS3Storage({
+      endpoint: env.S3_ENDPOINT,
+      region: env.S3_REGION,
+      forcePathStyle: env.S3_FORCE_PATH_STYLE,
+      accessKey: env.S3_ACCESS_KEY,
+      secretKey: env.S3_SECRET_KEY,
+      bucket: env.S3_BUCKET,
     }),
     webBaseUrl: env.WEB_BASE_URL,
     logger,

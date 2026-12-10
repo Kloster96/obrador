@@ -119,6 +119,9 @@ export async function createTestDocumentType(
     active?: boolean;
     isMedical?: boolean;
     mandatoryForAll?: boolean;
+    requiresReview?: boolean;
+    /** Omit for a type with no fixed validity (the expiry is then required on upload). */
+    defaultValidityDays?: number;
   },
 ) {
   const n = ++documentTypeCounter;
@@ -130,6 +133,10 @@ export async function createTestDocumentType(
       active: options.active ?? true,
       isMedical: options.isMedical ?? false,
       mandatoryForAll: options.mandatoryForAll ?? false,
+      ...(options.requiresReview === undefined ? {} : { requiresReview: options.requiresReview }),
+      ...(options.defaultValidityDays === undefined
+        ? {}
+        : { defaultValidityDays: options.defaultValidityDays }),
     },
   });
 }
