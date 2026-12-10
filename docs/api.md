@@ -570,7 +570,7 @@ Body estricto `{ "reason": "…" }` (3 a 500 caracteres, se recorta). Pasa un `P
 
 #### `GET /api/documents/pending-review`
 
-Cola de revisión. Solo ADMIN y HSE. Query: `kind` (**obligatorio**: `EMPLOYEE` o `COMPANY`), `page`, `limit`. Devuelve los documentos `PENDING_REVIEW` del tipo pedido, **del más viejo al más nuevo** (por fecha de carga), así nada queda olvidado. `200` → `{ "data": [ReviewQueueItem], "meta": { … } }`. Query estricta: cualquier otro parámetro o un `kind` inválido da `400 VALIDATION_ERROR`.
+Cola de revisión. Solo ADMIN y HSE. Query: `kind` (**obligatorio**: `EMPLOYEE` o `COMPANY`), `page`, `limit`. Devuelve los documentos `PENDING_REVIEW` del tipo pedido, **del más viejo al más nuevo** (por fecha de carga), así nada queda olvidado. No incluye los que ya vencieron (`expiryDate` anterior a hoy en la zona de la organización): no se pueden aprobar y el job los pasa a `EXPIRED` dentro de la hora. `200` → `{ "data": [ReviewQueueItem], "meta": { … } }`. Query estricta: cualquier otro parámetro o un `kind` inválido da `400 VALIDATION_ERROR`.
 
 Los documentos de empleados y de la empresa viven en tablas distintas y una lista mezclada con paginación exacta pediría un `UNION` (SQL crudo, prohibido) o traer todo y ordenar en memoria; por eso se pide **un `kind` por vez** (la web hace dos llamadas). Un `ReviewQueueItem`:
 

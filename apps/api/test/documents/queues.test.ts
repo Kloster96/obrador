@@ -96,6 +96,21 @@ describe('GET /api/documents/pending-review', () => {
     expect(ids(page2)).toEqual([second.id]);
   });
 
+  it('leaves out pending documents whose expiry already passed (they cannot be approved)', async () => {
+    const s = await setupDocuments();
+    // Today in Buenos Aires is 2026-12-09: expiring today is still approvable.
+    const today = await seedEmployeeDocument(s, { expiryDate: '2026-12-09' });
+    await seedEmployeeDocument(s, { expiryDate: '2026-12-08' }); // waiting for the expiry job
+    const company = await seedCompanyDocument(s, { expiryDate: '2026-12-09' });
+    await seedCompanyDocument(s, { expiryDate: '2026-12-01' });
+
+    const employees = await get(s, s.admin, url('EMPLOYEE'));
+    expect(ids(employees)).toEqual([today.id]);
+    expect(employees.body.meta.total).toBe(1);
+    const companies = await get(s, s.admin, url('COMPANY'));
+    expect(ids(companies)).toEqual([company.id]);
+  });
+
   it("never shows another organization's documents", async () => {
     const s = await setupDocuments();
     await seedEmployeeDocument(s, {});

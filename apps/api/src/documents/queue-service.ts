@@ -146,7 +146,9 @@ export function createQueueService({ now }: QueueServiceDeps): QueueService {
     async pendingReview(ctx, query) {
       const today = await todayOf(ctx);
       const { rows, total } = await pageOf(ctx, query.kind, {
-        where: { status: 'PENDING_REVIEW' },
+        // A pending document already past its date cannot be approved (409 DOCUMENT_EXPIRED): it is
+        // left out and the expiry job sweeps it to EXPIRED within the hour.
+        where: { status: 'PENDING_REVIEW', expiryDate: { gte: toDbDate(today) } },
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
         page: query.page,
         limit: query.limit,
