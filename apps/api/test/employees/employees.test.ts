@@ -299,6 +299,38 @@ describe('PATCH /api/employees/:id', () => {
       .expect(200);
   });
 
+  it('accepts resending the stored supervisor even if it is no longer a valid one', async () => {
+    const { app, auth, id, supervisor } = await created();
+    await request(app)
+      .patch(`/api/employees/${id}`)
+      .set(auth)
+      .send({ supervisorId: supervisor.id })
+      .expect(200);
+    // The user stops being a valid supervisor behind the API's back (e.g. data loaded by hand).
+    await db.user.update({ where: { id: supervisor.id }, data: { isActive: false } });
+
+    const res = await request(app)
+      .patch(`/api/employees/${id}`)
+      .set(auth)
+      .send({ supervisorId: supervisor.id, position: 'Capataz' });
+    expect(res.status).toBe(200);
+    expect(res.body.employee).toMatchObject({ supervisorId: supervisor.id, position: 'Capataz' });
+
+    // A CHANGE to an invalid supervisor is still refused.
+    const other = await createTestUser(db, {
+      label: 'otro',
+      role: 'SUPERVISOR',
+      organizationId: (await db.employee.findUniqueOrThrow({ where: { id } })).organizationId,
+      isActive: false,
+    });
+    const change = await request(app)
+      .patch(`/api/employees/${id}`)
+      .set(auth)
+      .send({ supervisorId: other.id });
+    expect(change.status).toBe(422);
+    expect(change.body.error.code).toBe('INVALID_SUPERVISOR');
+  });
+
   it('rejects active, organizationId, an empty body and an invalid supervisor', async () => {
     const { app, admin, auth, id } = await created();
     for (const [bad, status] of [

@@ -283,7 +283,9 @@ export function createEmployeeService(deps: EmployeeServiceDeps): EmployeeServic
           { location: 'body', path: 'dni', message: DNI_CUIL_MISMATCH_MESSAGE },
         ]);
       }
-      await assertSupervisor(ctx, body.supervisorId);
+      // Only a CHANGE of supervisor is validated: resending the stored one (a form that sends every
+      // field) must not fail because that user stopped being a valid supervisor meanwhile.
+      if (body.supervisorId !== before.supervisorId) await assertSupervisor(ctx, body.supervisorId);
       const changed = {
         ...(body.fileNumber !== undefined && body.fileNumber !== before.fileNumber
           ? { fileNumber: body.fileNumber }

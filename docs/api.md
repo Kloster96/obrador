@@ -395,7 +395,7 @@ Query: `page`, `limit` (ver [paginación](#paginación)), `active` (`true` o `fa
 
 #### `PATCH /api/employees/:id`
 
-Body con al menos uno de: `fileNumber`, `firstName`, `lastName`, `dni`, `cuil`, `category`, `position`, `hireDate`, `supervisorId` (con `null` se quita el supervisor). **No** acepta `active` ni `organizationId`: el estado cambia solo con `deactivate` y `activate`. Si mandás solo el DNI o solo el CUIL, se compara con el valor guardado del otro (mismo `400 VALIDATION_ERROR` que en el alta). `200` → `{ "employee": EmployeeDto }`. Errores: `400`, `404`, `409` (legajo o CUIL de otro empleado), `422 INVALID_SUPERVISOR`.
+Body con al menos uno de: `fileNumber`, `firstName`, `lastName`, `dni`, `cuil`, `category`, `position`, `hireDate`, `supervisorId` (con `null` se quita el supervisor). **No** acepta `active` ni `organizationId`: el estado cambia solo con `deactivate` y `activate`. Si mandás solo el DNI o solo el CUIL, se compara con el valor guardado del otro (mismo `400 VALIDATION_ERROR` que en el alta). `200` → `{ "employee": EmployeeDto }`. Errores: `400`, `404`, `409` (legajo o CUIL de otro empleado), `422 INVALID_SUPERVISOR` (solo si `supervisorId` **cambia**: reenviar el supervisor guardado no lo vuelve a validar, así un formulario que manda todos los campos no falla porque ese usuario dejó de ser supervisor).
 
 #### `POST /api/employees/:id/deactivate` y `POST /api/employees/:id/activate`
 
