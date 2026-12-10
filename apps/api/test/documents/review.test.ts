@@ -42,6 +42,77 @@ const rowOf = (kind: Kind, id: string) =>
 const seed = (s: DocumentsSetup, kind: Kind, options: Parameters<typeof seedCompanyDocument>[1]) =>
   kind === 'employee' ? seedEmployeeDocument(s, options) : seedCompanyDocument(s, options);
 
+/** A review context for `user`, with a (possibly wrapped) scoped client. */
+const contextFor = (
+  user: { id: string; organizationId: string; email: string },
+  role: 'ADMIN' | 'HSE',
+  client = scopedPrisma(db, user.organizationId),
+) => ({
+  db: client,
+  actor: {
+    id: user.id,
+    organizationId: user.organizationId,
+    role,
+    email: user.email,
+    firstName: 'a',
+    lastName: 'b',
+  },
+  client: { ip: '127.0.0.1', userAgent: 'vitest' },
+});
+
+/**
+ * Forces the worst interleaving for a read-then-write review: two reviewers BOTH get past every
+ * read, then the first one writes (and commits), and only then the second one writes. Each
+ * reviewer's FIRST write on a document model waits at this gate; reads are never held.
+ */
+function interleavingGate() {
+  let arrivals = 0;
+  let bothArrived!: () => void;
+  const both = new Promise<void>((resolve) => (bothArrived = resolve));
+  let firstWrote!: () => void;
+  const first = new Promise<void>((resolve) => (firstWrote = resolve));
+  return (turn: 0 | 1) => {
+    let used = false;
+    return async <T>(write: () => Promise<T>): Promise<T> => {
+      if (used) return write();
+      used = true;
+      arrivals += 1;
+      if (arrivals === 2) bothArrived();
+      await both;
+      if (turn === 1) await first;
+      try {
+        return await write();
+      } finally {
+        if (turn === 0) firstWrote();
+      }
+    };
+  };
+}
+
+const WRITES = new Set(['update', 'updateMany', 'updateManyAndReturn', 'upsert']);
+
+/** The scoped client, with the writes on document models passing through `gate`. */
+function gatedClient(
+  organizationId: string,
+  gate: <T>(write: () => Promise<T>) => Promise<T>,
+): ReturnType<typeof scopedPrisma> {
+  const client = scopedPrisma(db, organizationId);
+  return new Proxy(client, {
+    get(target, prop) {
+      const value = target[prop as keyof typeof target];
+      if (prop !== 'employeeDocument' && prop !== 'companyDocument') return value;
+      return new Proxy(value as object, {
+        get(model, method) {
+          const fn = (model as Record<string | symbol, unknown>)[method];
+          if (typeof fn !== 'function' || !WRITES.has(String(method))) return fn;
+          return (...args: unknown[]) =>
+            gate(() => (fn as (...a: unknown[]) => Promise<unknown>).apply(model, args));
+        },
+      });
+    },
+  });
+}
+
 describe.each(['employee', 'company'] as const)('review of %s documents', (kind) => {
   const upper = kind.toUpperCase();
 
@@ -177,6 +248,38 @@ describe.each(['employee', 'company'] as const)('review of %s documents', (kind)
     );
   });
 
+  it('lets exactly one win even when both reviewers read before either writes', async () => {
+    const s = await setupDocuments();
+    const doc = await seed(s, kind, {});
+    const gate = interleavingGate();
+    const service = createReviewService({
+      audit: { record: async () => undefined },
+      logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn() } as unknown as Logger,
+      now: () => NOW,
+    });
+    const reviewKind = kind === 'employee' ? 'EMPLOYEE' : 'COMPANY';
+    const admin = contextFor(s.admin, 'ADMIN', gatedClient(s.admin.organizationId, gate(0)));
+    const hse = contextFor(s.hse, 'HSE', gatedClient(s.hse.organizationId, gate(1)));
+
+    const [approve, reject] = await Promise.allSettled([
+      service.approve(admin, reviewKind, doc.id),
+      service.reject(hse, reviewKind, doc.id, { reason: 'Ilegible' }),
+    ]);
+
+    // The first writer wins; the second one, although it saw the document pending, must lose.
+    expect(approve.status).toBe('fulfilled');
+    expect(reject.status).toBe('rejected');
+    expect((reject as PromiseRejectedResult).reason).toMatchObject({
+      status: 409,
+      code: 'DOCUMENT_NOT_PENDING_REVIEW',
+    });
+    expect(await rowOf(kind, doc.id)).toMatchObject({
+      status: 'APPROVED',
+      reviewedById: s.admin.id,
+      rejectionReason: null,
+    });
+  });
+
   it('is denied to SUPERVISOR and VIEWER (403) and needs a session (401)', async () => {
     const s = await setupDocuments();
     const doc = await seed(s, kind, {});
@@ -253,22 +356,7 @@ describe('the review audit is best-effort', () => {
       logger: logger as unknown as Logger,
       now: () => NOW,
     });
-    const result = await service.approve(
-      {
-        db: scopedPrisma(db, s.admin.organizationId),
-        actor: {
-          id: s.admin.id,
-          organizationId: s.admin.organizationId,
-          role: 'ADMIN',
-          email: s.admin.email,
-          firstName: 'a',
-          lastName: 'b',
-        },
-        client: { ip: '127.0.0.1', userAgent: 'vitest' },
-      },
-      'EMPLOYEE',
-      doc.id,
-    );
+    const result = await service.approve(contextFor(s.admin, 'ADMIN'), 'EMPLOYEE', doc.id);
     expect(result.status).toBe('APPROVED');
     expect((await rowOf('employee', doc.id)).status).toBe('APPROVED');
     expect(logger.error).toHaveBeenCalledTimes(1);
