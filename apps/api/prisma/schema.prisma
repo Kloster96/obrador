@@ -27,6 +27,12 @@ enum Role {
   VIEWER
 }
 
+/// Who a document belongs to: one person, or the contractor company itself.
+enum DocumentScope {
+  EMPLOYEE
+  COMPANY
+}
+
 enum UserTokenType {
   INVITE
   PASSWORD_RESET
@@ -42,36 +48,148 @@ model Organization {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  users         User[]
-  refreshTokens RefreshToken[]
-  userTokens    UserToken[]
-  auditLogs     AuditLog[]
+  users              User[]
+  refreshTokens      RefreshToken[]
+  userTokens         UserToken[]
+  auditLogs          AuditLog[]
+  clients            Client[]
+  employees          Employee[]
+  documentTypes      DocumentType[]
+  clientRequirements ClientRequirement[]
 }
 
 /// Users are never deleted, only deactivated (isActive = false).
 model User {
-  id                  String    @id @default(uuid()) @db.Uuid
-  organizationId      String    @db.Uuid
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @db.Uuid
   /// Always stored lowercase.
-  email               String    @unique
+  email          String    @unique
   /// Null until the invitation is accepted.
-  passwordHash        String?
-  firstName           String
-  lastName            String
-  role                Role
-  isActive            Boolean   @default(true)
-  lastLoginAt         DateTime?
-  createdAt           DateTime  @default(now())
-  updatedAt           DateTime  @updatedAt
+  passwordHash   String?
+  firstName      String
+  lastName       String
+  role           Role
+  isActive       Boolean   @default(true)
+  lastLoginAt    DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 
-  organization  Organization   @relation(fields: [organizationId], references: [id])
-  refreshTokens RefreshToken[]
-  userTokens    UserToken[]    @relation("TokenOwner")
-  createdTokens UserToken[]    @relation("TokenCreator")
+  organization        Organization   @relation(fields: [organizationId], references: [id])
+  refreshTokens       RefreshToken[]
+  userTokens          UserToken[]    @relation("TokenOwner")
+  createdTokens       UserToken[]    @relation("TokenCreator")
+  supervisedEmployees Employee[]     @relation("EmployeeSupervisor")
 
   /// Target of the composite foreign keys of org-owned child tables (ADR-005).
   @@unique([id, organizationId])
   @@index([organizationId])
+}
+
+/// A company the contractor works for. Created by an ADMIN; full edit arrives in phase 3.
+model Client {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  name           String
+  /// CUIT in the same canonical form as Organization.taxId (normalizeCuit in @obrador/shared).
+  /// Unique per organization: two organizations may serve the same client.
+  taxId          String
+  /// Clients are never deleted, only deactivated.
+  active         Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization        @relation(fields: [organizationId], references: [id])
+  requirements ClientRequirement[]
+
+  /// Target of the composite foreign keys of org-owned child tables (ADR-005).
+  @@unique([id, organizationId])
+  @@unique([organizationId, taxId])
+}
+
+/// A person who works for the contractor. Never deleted, only deactivated (active = false).
+/// DNI and CUIL are personal data: masked in lists and for SUPERVISOR/VIEWER, never logged.
+model Employee {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  /// Legajo. Unique per organization.
+  fileNumber     String
+  firstName      String
+  lastName       String
+  /// Digits only (normalizeDni in @obrador/shared).
+  dni            String
+  /// Canonical NN-NNNNNNNN-N with a valid check digit (normalizeCuil). Unique per organization.
+  cuil           String
+  /// Free text: categories depend on the collective agreement (see docs/reglas-de-negocio.md).
+  category       String
+  position       String
+  hireDate       DateTime @db.Date
+  active         Boolean  @default(true)
+  /// Optional: with a NULL supervisorId Postgres (MATCH SIMPLE) skips the composite check, on
+  /// purpose. Restrict because SET NULL would also try to null the required organizationId.
+  supervisorId   String?  @db.Uuid
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  supervisor   User?        @relation("EmployeeSupervisor", fields: [supervisorId, organizationId], references: [id, organizationId], onDelete: Restrict, onUpdate: Restrict)
+
+  /// Target of the composite foreign keys of org-owned child tables (ADR-005).
+  @@unique([id, organizationId])
+  @@unique([organizationId, fileNumber])
+  @@unique([organizationId, cuil])
+  @@index([organizationId, supervisorId])
+}
+
+/// A kind of document the organization asks for (ART, apto médico, curso de altura...).
+/// Never deleted, only deactivated. `scope` and `isMedical` never change after creation (the API
+/// has no way to edit them) because the documents of phase 2 will reference the type.
+model DocumentType {
+  id                  String        @id @default(uuid()) @db.Uuid
+  organizationId      String        @db.Uuid
+  /// Unique per organization WITHOUT distinguishing case: the unique index on
+  /// ("organizationId", lower("name")) lives only in migration 20261209180000 (Prisma cannot
+  /// declare an expression index, and `migrate diff` ignores it: no drift).
+  name                String
+  scope               DocumentScope
+  /// NULL: no fixed validity, the expiry is entered when the document is uploaded.
+  defaultValidityDays Int?
+  requiresReview      Boolean       @default(true)
+  /// "General mandatory documents": every employee needs it regardless of the client.
+  mandatoryForAll     Boolean       @default(false)
+  /// Medical types accept no file, only result and dates (docs/reglas-de-negocio.md, supuesto 12).
+  /// Only valid with scope EMPLOYEE (checked by the service).
+  isMedical           Boolean       @default(false)
+  active              Boolean       @default(true)
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
+
+  organization Organization        @relation(fields: [organizationId], references: [id])
+  requiredBy   ClientRequirement[]
+
+  /// Target of the composite foreign keys of org-owned child tables (ADR-005).
+  @@unique([id, organizationId])
+  @@unique([organizationId, name])
+}
+
+/// Explicit join model "this client requires this document type" (never an implicit many-to-many:
+/// its hidden join table would have no organizationId). It is configuration, not history, so
+/// removing a requirement deletes the row (recorded in the audit trail).
+model ClientRequirement {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  clientId       String   @db.Uuid
+  documentTypeId String   @db.Uuid
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  client       Client       @relation(fields: [clientId, organizationId], references: [id, organizationId], onUpdate: Restrict)
+  documentType DocumentType @relation(fields: [documentTypeId, organizationId], references: [id, organizationId], onUpdate: Restrict)
+
+  /// Target of the composite foreign keys of org-owned child tables (ADR-005).
+  @@unique([id, organizationId])
+  @@unique([clientId, documentTypeId])
+  @@index([organizationId])
+  @@index([documentTypeId])
 }
 
 /// Failed-login counter and lock, keyed by HMAC-SHA256(LOGIN_THROTTLE_SECRET, normalized email) so

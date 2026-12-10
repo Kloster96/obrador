@@ -4,6 +4,16 @@ import { createLastAdminGuard } from './accounts/last-admin-guard.js';
 import { createAccountService } from './accounts/account-service.js';
 import { createAccountRouter } from './accounts/routes.js';
 import type { Mailer } from './mail/mailer.js';
+import { createClientService } from './clients/client-service.js';
+import { createClientsRouter } from './clients/routes.js';
+import { createRequirementService } from './client-requirements/requirement-service.js';
+import { createClientRequirementsRouter } from './client-requirements/routes.js';
+import { createDocumentTypeService } from './document-types/document-type-service.js';
+import { createDocumentTypesRouter } from './document-types/routes.js';
+import { createEmployeeService } from './employees/employee-service.js';
+import { createEmployeesRouter } from './employees/routes.js';
+import { createSupervisorService } from './supervisors/supervisor-service.js';
+import { createSupervisorsRouter } from './supervisors/routes.js';
 import { createSessionService } from './users/session-service.js';
 import { createUserAdminService } from './users/user-admin-service.js';
 import { createUsersRouter } from './users/routes.js';
@@ -89,6 +99,11 @@ export function createApiModule({
     logger,
   });
   const sessions = createSessionService({ audit, logger });
+  const clients = createClientService({ audit, logger });
+  const employees = createEmployeeService({ audit, logger });
+  const documentTypes = createDocumentTypeService({ audit, logger });
+  const requirements = createRequirementService({ audit, logger });
+  const supervisors = createSupervisorService();
 
   return {
     requireAuth,
@@ -97,6 +112,11 @@ export function createApiModule({
       app.use(createAuthRouter({ service: authService, requireAuth, config }));
       app.use(createAccountRouter(accountService, config));
       app.use(createUsersRouter({ users: userAdmin, sessions, requireAuth, config }));
+      app.use(createClientsRouter({ clients, requireAuth }));
+      app.use(createEmployeesRouter({ employees, requireAuth }));
+      app.use(createDocumentTypesRouter({ documentTypes, requireAuth }));
+      app.use(createClientRequirementsRouter({ requirements, requireAuth }));
+      app.use(createSupervisorsRouter({ supervisors, requireAuth }));
     },
   };
 }

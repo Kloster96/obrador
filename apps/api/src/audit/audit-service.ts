@@ -28,6 +28,19 @@ export const AUDIT_ACTIONS = [
   'AUTH_PASSWORD_RESET_REQUESTED',
   'AUTH_PASSWORD_RESET_COMPLETED',
   'AUTH_SESSIONS_REVOKED',
+  'CLIENT_CREATED',
+  'EMPLOYEE_CREATED',
+  'EMPLOYEE_UPDATED',
+  'EMPLOYEE_DEACTIVATED',
+  'EMPLOYEE_ACTIVATED',
+  /** The employee's SUPERVISOR was deactivated or changed role: `supervisorId` became null. */
+  'EMPLOYEE_SUPERVISOR_UNASSIGNED',
+  'DOCUMENT_TYPE_CREATED',
+  'DOCUMENT_TYPE_UPDATED',
+  'DOCUMENT_TYPE_DEACTIVATED',
+  'DOCUMENT_TYPE_ACTIVATED',
+  'CLIENT_REQUIREMENT_ADDED',
+  'CLIENT_REQUIREMENT_REMOVED',
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
@@ -48,6 +61,25 @@ const ALLOWED_FIELDS = new Set([
   'reason',
   'sessionsRevoked',
   'userAgent',
+  // Clients (a company: its name and CUIT are business data, not personal data)
+  'name',
+  'taxId',
+  'active',
+  // Employees. NEVER add dni or cuil here: personal data stays out of the audit trail.
+  'fileNumber',
+  'category',
+  'position',
+  'hireDate',
+  'supervisorId',
+  // Document types (business configuration)
+  'scope',
+  'defaultValidityDays',
+  'requiresReview',
+  'mandatoryForAll',
+  'isMedical',
+  // Client requirements (which client requires which document type)
+  'clientId',
+  'documentTypeId',
 ]);
 
 const MAX_STRING_LENGTH = 255;

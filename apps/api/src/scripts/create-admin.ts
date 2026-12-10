@@ -7,6 +7,7 @@ import { INVITE_TTL_MS } from '../accounts/user-tokens.js';
 import { generateToken, hashToken } from '../auth/tokens.js';
 import { EnvValidationError, loadEnv } from '../config/env.js';
 import { createPrismaClient, type PrismaClient } from '../db/client.js';
+import { isPrismaError, prismaErrorForLog } from '../db/prisma-error-log.js';
 
 /**
  * Bootstrap CLI: creates the first organization and its first ADMIN (no password) plus an
@@ -14,17 +15,21 @@ import { createPrismaClient, type PrismaClient } from '../db/client.js';
  * stored (only its SHA-256) and never logged. This file uses the UNSCOPED client on purpose
  * (listed in test/unscoped-client-guard.test.ts): there is no organization yet.
  *
- *   npm run create-admin -w @obrador/api -- --org-name "..." --cuit 30-00000000-0 \
+ *   npm run create-admin -w @obrador/api -- --org-name "..." --cuit 30-12345678-1 \
  *     --email admin@example.com --first-name Ana --last-name Perez
  */
 
 const inputSchema = z.object({
   orgName: z.string().trim().min(2).max(200),
-  // Both 30-12345678-9 and 30123456789 are accepted; the canonical (dashed) form is what is stored.
+  // Both 30-12345678-1 and 30123456781 are accepted; the canonical (dashed) form is what is stored.
+  // The check digit is validated here (input only): stored CUITs are never re-validated.
   cuit: z.string().transform((value, ctx) => {
     const cuit = normalizeCuit(value);
     if (cuit === null) {
-      ctx.addIssue({ code: 'custom', message: 'must look like 30-12345678-9 or 30123456789' });
+      ctx.addIssue({
+        code: 'custom',
+        message: 'must be a valid CUIT (e.g. 30-12345678-1 or 30123456781)',
+      });
       return z.NEVER;
     }
     return cuit;
@@ -137,7 +142,7 @@ async function main(): Promise<void> {
   } catch (err) {
     console.error(err instanceof Error ? err.message : err);
     console.error(
-      'Uso: npm run create-admin -w @obrador/api -- --org-name "..." --cuit 30-00000000-0 --email a@b.com --first-name Ana --last-name Perez',
+      'Uso: npm run create-admin -w @obrador/api -- --org-name "..." --cuit 30-12345678-1 --email a@b.com --first-name Ana --last-name Perez',
     );
     process.exit(1);
   }
@@ -159,7 +164,10 @@ async function main(): Promise<void> {
     console.log('Enlace de invitación (válido 72 h, un solo uso; no se vuelve a mostrar):');
     console.log(result.link);
   } catch (err) {
-    console.error(err instanceof Error ? err.message : err);
+    // A Prisma error's message embeds the call's arguments: print only its name and code.
+    console.error(
+      isPrismaError(err) ? prismaErrorForLog(err) : err instanceof Error ? err.message : err,
+    );
     process.exitCode = 1;
   } finally {
     await prisma.$disconnect();

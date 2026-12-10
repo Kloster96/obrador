@@ -24,7 +24,10 @@ export function assertTestDatabaseUrl(databaseUrl: string | undefined): string {
   return databaseUrl;
 }
 
-/** Creates obrador_test when missing (needs CREATEDB; in CI it already exists). */
+/**
+ * Creates obrador_test when missing (needs CREATEDB; in CI it already exists). The test role also
+ * needs superuser, or `GRANT SET ON PARAMETER session_replication_role` on PostgreSQL 15+.
+ */
 export async function ensureTestDatabase(testUrl: string): Promise<void> {
   const adminUrl = new URL(testUrl);
   adminUrl.pathname = '/postgres';
@@ -38,6 +41,21 @@ export async function ensureTestDatabase(testUrl: string): Promise<void> {
   } finally {
     await client.end();
   }
+}
+
+/**
+ * Turns the permission error of `SET session_replication_role` into an explanation of what the
+ * test role needs (the cross-organization forgery tests disable FK triggers). Other errors pass
+ * through untouched. A security test must fail loudly, never skip, when the role is not enough.
+ */
+export function explainReplicaRoleFailure(error: unknown): unknown {
+  if (!(error instanceof Error) || !/permission denied/i.test(error.message)) return error;
+  return new Error(
+    'The test database role cannot SET session_replication_role, which these tests need to forge ' +
+      'rows that break the composite foreign keys. Use a superuser role, or on PostgreSQL 15+ run: ' +
+      'GRANT SET ON PARAMETER session_replication_role TO <role>.',
+    { cause: error },
+  );
 }
 
 /** Advisory lock key held for a whole test run (any constant, only has to be shared). */

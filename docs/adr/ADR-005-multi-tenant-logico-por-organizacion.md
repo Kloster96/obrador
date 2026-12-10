@@ -33,11 +33,11 @@ Obrador lo usan varias contratistas (organizaciones) sobre la misma instalación
 
 El cliente aislado protege las consultas, pero no impide que una fila hija quede apuntando a un padre de **otra** organización (un bug, un script, un `UPDATE` a mano). Por eso la **base de datos** también lo garantiza:
 
-- Cada tabla con dueño de organización que otras tablas referencian declara `@@unique([id, organizationId])` (hoy `User`).
-- Toda relación hacia una tabla con dueño de organización es una **clave foránea compuesta**: `fields: [userId, organizationId], references: [id, organizationId]`. Postgres rechaza una fila cuyo `organizationId` no coincida con el del padre. Hoy: `RefreshToken.userId`, `UserToken.userId` y `UserToken.createdById` (migración `20261209120000_composite_org_foreign_keys`).
+- Cada tabla con dueño de organización que otras tablas referencian declara `@@unique([id, organizationId])`: hoy `User`, `Client`, `Employee` y `DocumentType` (`ClientRequirement` también la declara, por convención, aunque todavía ninguna tabla la referencia).
+- Toda relación hacia una tabla con dueño de organización es una **clave foránea compuesta**: `fields: [userId, organizationId], references: [id, organizationId]`. Postgres rechaza una fila cuyo `organizationId` no coincida con el del padre. Hoy: `RefreshToken.userId`, `UserToken.userId` y `UserToken.createdById` (migración `20261209120000_composite_org_foreign_keys`), `Employee.supervisorId` → `User` (migración `20261209150000_employee`), y `ClientRequirement.clientId` → `Client` y `ClientRequirement.documentTypeId` → `DocumentType` (migración `20261209170000_client_requirement`).
 - Las claves a `Organization` siguen siendo simples: es la raíz y no tiene `organizationId`.
 - Las claves opcionales (`createdById`) usan el `MATCH SIMPLE` por defecto de Postgres: con el valor en `NULL` no se chequea nada, y es lo buscado. Su `onDelete` es `Restrict` y no `SetNull`, porque `SET NULL` intentaría anular también `organizationId` (obligatorio); los usuarios nunca se borran.
-- Las tres claves compuestas usan `onUpdate: Restrict` (migración `20261209130000_composite_fk_on_update_restrict`): con `CASCADE`, mover un usuario a otra organización arrastraba sus tokens en silencio; ahora la base rechaza el cambio mientras haya tokens apuntándolo.
+- Todas las claves compuestas usan `onUpdate: Restrict` (las tres primeras desde la migración `20261209130000_composite_fk_on_update_restrict`; las de la Fase 2 nacen así): con `CASCADE`, mover un padre a otra organización arrastraba a sus hijas en silencio; ahora la base rechaza el cambio mientras haya filas apuntándolo. `Employee.supervisorId` es opcional, así que usa `onDelete: Restrict` por el mismo motivo que `createdById`.
 - `AuditLog.actorUserId` queda **sin** clave foránea a propósito: la auditoría tiene que sobrevivir a cualquier cambio de los datos que registra.
 
 **Convención para toda tabla nueva con dueño de organización:** `@@unique([id, organizationId])` en la tabla referenciada y claves compuestas en las hijas. `test/schema-composite-relations.test.ts` lee `schema.prisma` y **falla** si una relación hacia un modelo con `organizationId` no incluye `organizationId` en `fields` y en `references`, si lo pone en posiciones distintas en las dos listas, si el `organizationId` de la hija es opcional (con `NULL` no se chequea nada), si un `@relation(...)` ocupa más de una línea (el test no lo podría leer) o si hay un muchos-a-muchos implícito que toca un modelo con dueño (su tabla intermedia oculta no tiene `organizationId`: usá un modelo intermedio explícito). Una excepción justificada se anota en su lista `ALLOWED_EXCEPTIONS` como `Modelo.campo`, con un comentario, y se ve en la revisión; el test también falla si una entrada ya no nombra una relación existente.
@@ -83,7 +83,9 @@ La regla "la organización conserva al menos un ADMIN activo" no se puede cumpli
 
 Además, `test/unscoped-client-guard.test.ts` lista el módulo en la allowlist con un comentario, y los tests de concurrencia (`Promise.all` contra la base real) prueban que de dos operaciones simultáneas exactamente una tiene éxito y la otra recibe `409 CONFLICT`.
 
-**No agregar otras consultas a ese módulo.** Cualquier otra necesidad de SQL crudo es una nueva excepción y requiere su propio ADR.
+**Desasignar empleados en la misma transacción.** Cuando un SUPERVISOR se desactiva o cambia de rol, sus empleados quedan sin supervisor (`docs/reglas-de-negocio.md`, supuesto 17). Para que ese cambio y la desactivación (o el cambio de rol) se confirmen juntos, el escritor que el guard le pasa a `apply` también ofrece `unassignSupervisedEmployees()`: un `updateManyAndReturn` de Prisma (no SQL crudo) sobre `Employee` con `"organizationId"` explícito, igual que el resto de lo que corre en la transacción. _Vigila:_ `test/users/supervisor-lifecycle.test.ts` (incluye que nunca toca empleados de otra organización).
+
+**No agregar otras consultas crudas a ese módulo.** Cualquier otra necesidad de SQL crudo es una nueva excepción y requiere su propio ADR.
 
 ## Consecuencias
 

@@ -9,6 +9,16 @@ import { AppError } from '../src/http/errors.js';
 import { validate } from '../src/http/validate.js';
 
 const WEB_ORIGIN = 'http://localhost:5173';
+const FAKE_CUIL = '20-12345678-6';
+
+/** Forged errors shaped like Prisma's: their message (and stack) embeds the call arguments. */
+function prismaLikeError(name: string, extra: Record<string, unknown> = {}): Error {
+  const err = new Error(
+    `Invalid \`prisma.employee.create()\` invocation: { cuil: "${FAKE_CUIL}" }`,
+  );
+  err.name = name;
+  return Object.assign(err, { clientVersion: '7.10.1' }, extra);
+}
 
 function buildApp(options: { requestTimeoutMs?: number } = {}) {
   const lines: string[] = [];
@@ -29,6 +39,24 @@ function buildApp(options: { requestTimeoutMs?: number } = {}) {
       app.get('/boom-status-without-expose', () => {
         // A 4xx status alone is not enough to be trusted: only exposable http-errors are mapped.
         throw Object.assign(new Error('internal detail'), { status: 418 });
+      });
+      app.get('/boom-prisma-validation', () => {
+        throw prismaLikeError('PrismaClientValidationError');
+      });
+      app.get('/boom-prisma-known', () => {
+        throw prismaLikeError('PrismaClientKnownRequestError', {
+          code: 'P2002',
+          meta: {
+            modelName: 'Employee',
+            target: ['organizationId', 'cuil'],
+            driverAdapterError: { cause: { originalMessage: `Key (cuil)=(${FAKE_CUIL})` } },
+          },
+        });
+      });
+      app.get('/boom-adapter', () => {
+        const err = new Error(`duplicate key: (cuil)=(${FAKE_CUIL})`);
+        err.name = 'DriverAdapterError';
+        throw Object.assign(err, { cause: { message: FAKE_CUIL } });
       });
       app.get('/boom-async', async () => {
         await Promise.resolve();
@@ -89,6 +117,26 @@ describe('error handling', () => {
     }
     // The cause is still available to operators, tagged with the request id.
     expect(lines.some((l) => l.includes('requestId') && l.includes('Unhandled error'))).toBe(true);
+  });
+
+  it('never logs the message, stack or raw meta of a Prisma error (they embed arguments)', async () => {
+    const { app, lines } = buildApp();
+    for (const path of ['/boom-prisma-validation', '/boom-prisma-known', '/boom-adapter']) {
+      const res = await request(app).get(path);
+      expect(res.status, path).toBe(500);
+    }
+    const logged = lines.filter((l) => l.includes('Unhandled error'));
+    expect(logged).toHaveLength(3);
+    for (const line of logged) expect(line).not.toContain('12345678');
+    // What is safe to keep: name, code and the model and fields of the constraint.
+    const known = JSON.parse(logged[1]!);
+    expect(known.err).toMatchObject({
+      name: 'PrismaClientKnownRequestError',
+      code: 'P2002',
+      meta: { modelName: 'Employee', target: ['organizationId', 'cuil'] },
+    });
+    expect(known.err.stack).toMatch(/^\s+at /);
+    expect(JSON.parse(logged[2]!).err.name).toBe('DriverAdapterError');
   });
 
   it('answers unknown routes with the uniform 404 shape', async () => {

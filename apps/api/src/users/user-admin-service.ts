@@ -76,6 +76,30 @@ export function createUserAdminService(deps: UserAdminDeps): UserAdminService {
     return user;
   }
 
+  /**
+   * One audit row per employee left without supervisor (no DNI or CUIL: only the ids). Best-effort
+   * and after the commit, like every other audit write here.
+   */
+  async function recordUnassigned(
+    ctx: AdminContext,
+    supervisorId: string,
+    employeeIds: string[],
+    reason: 'supervisor_deactivated' | 'supervisor_role_changed',
+  ) {
+    for (const employeeId of employeeIds) {
+      await audit.record({
+        organizationId: ctx.actor.organizationId,
+        actorUserId: ctx.actor.id,
+        action: 'EMPLOYEE_SUPERVISOR_UNASSIGNED',
+        entityType: 'Employee',
+        entityId: employeeId,
+        before: { supervisorId },
+        after: { supervisorId: null, reason },
+        ...ctx.client,
+      });
+    }
+  }
+
   const record = (
     ctx: AdminContext,
     action: Parameters<AuditService['record']>[0]['action'],
@@ -183,11 +207,19 @@ export function createUserAdminService(deps: UserAdminDeps): UserAdminService {
         ...(body.role === undefined ? {} : { role: body.role }),
       };
 
-      // Moving away from ADMIN can reduce the ADMIN count: lock, re-check and write atomically.
-      // Anything else (names, promotion, same role) cannot, so the plain scoped update is enough.
+      // A role change goes through the guard transaction: moving away from ADMIN can reduce the
+      // ADMIN count (lock, re-check and write atomically), and moving away from SUPERVISOR
+      // unassigns that user's employees in the same transaction. A new role other than SUPERVISOR
+      // always clears (the stored role may have changed since `load`). Only ADMIN -> ADMIN skips
+      // it (the guard would refuse the last ADMIN even though nothing is reduced), like names.
       let updated;
-      if (body.role !== undefined && body.role !== 'ADMIN') {
-        await lastAdminGuard.run(ctx.actor.organizationId, id, (tx) => tx.updateTarget(data));
+      let unassigned: string[] = [];
+      if (body.role !== undefined && !(body.role === 'ADMIN' && before.role === 'ADMIN')) {
+        const newRole = body.role;
+        unassigned = await lastAdminGuard.run(ctx.actor.organizationId, id, async (tx) => {
+          await tx.updateTarget(data);
+          return newRole === 'SUPERVISOR' ? [] : tx.unassignSupervisedEmployees();
+        });
         updated = await load(ctx, id);
       } else {
         updated = await ctx.db.user.update({ where: { id }, data });
@@ -199,6 +231,7 @@ export function createUserAdminService(deps: UserAdminDeps): UserAdminService {
           after: { role: updated.role },
         });
       }
+      await recordUnassigned(ctx, id, unassigned, 'supervisor_role_changed');
       const namesChange =
         updated.firstName !== before.firstName || updated.lastName !== before.lastName;
       if (namesChange) {
@@ -213,15 +246,19 @@ export function createUserAdminService(deps: UserAdminDeps): UserAdminService {
     async deactivate(ctx, id) {
       const user = await load(ctx, id);
       if (!user.isActive) return toUserDto(user);
-      await lastAdminGuard.run(ctx.actor.organizationId, id, (tx) =>
-        tx.updateTarget({ isActive: false }),
-      );
+      // The deactivation and the unassignment of the user's employees (if a SUPERVISOR) commit
+      // together; the deactivation is never blocked by it.
+      const unassigned = await lastAdminGuard.run(ctx.actor.organizationId, id, async (tx) => {
+        await tx.updateTarget({ isActive: false });
+        return tx.unassignSupervisedEmployees();
+      });
       const updated = await load(ctx, id);
       const sessionsRevoked = await revokeAllSessions(ctx.db, updated, now());
       await record(ctx, 'AUTH_USER_DEACTIVATED', id, {
         before: { isActive: true },
         after: { isActive: false, sessionsRevoked },
       });
+      await recordUnassigned(ctx, id, unassigned, 'supervisor_deactivated');
       return toUserDto(updated);
     },
 

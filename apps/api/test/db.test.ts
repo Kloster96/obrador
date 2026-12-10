@@ -5,6 +5,7 @@ import {
   acquireTestDatabaseLock,
   assertTestDatabaseUrl,
   deriveTestDatabaseUrl,
+  explainReplicaRoleFailure,
   disconnectTestPrisma,
   getTestPrisma,
   prepareTestDatabase,
@@ -42,7 +43,7 @@ describe('test database', () => {
 
   it('truncates all tables between tests', async () => {
     const db = getTestPrisma();
-    await db.organization.create({ data: { legalName: 'Demo S.A.', taxId: '30-00000000-0' } });
+    await db.organization.create({ data: { legalName: 'Demo S.A.', taxId: '30-00000000-7' } });
     expect(await db.organization.count()).toBe(1);
     await resetDatabase();
     expect(await db.organization.count()).toBe(0);
@@ -51,9 +52,9 @@ describe('test database', () => {
   it('does not allow two organizations with the same taxId', async () => {
     const db = getTestPrisma();
     await resetDatabase();
-    await db.organization.create({ data: { legalName: 'Uno S.A.', taxId: '30-12345678-9' } });
+    await db.organization.create({ data: { legalName: 'Uno S.A.', taxId: '30-12345678-1' } });
     await expect(
-      db.organization.create({ data: { legalName: 'Dos S.A.', taxId: '30-12345678-9' } }),
+      db.organization.create({ data: { legalName: 'Dos S.A.', taxId: '30-12345678-1' } }),
     ).rejects.toMatchObject({ code: 'P2002' });
   });
 });
@@ -105,5 +106,19 @@ describe('test database lock', () => {
     );
     const again = await acquireTestDatabaseLock(testUrl(), key); // free: the failure released it
     await again();
+  });
+
+  it('explains the superuser requirement when SET session_replication_role is denied', () => {
+    const denied = new Error('permission denied to set parameter "session_replication_role"');
+    const explained = explainReplicaRoleFailure(denied);
+    expect(explained).toBeInstanceOf(Error);
+    expect((explained as Error).message).toMatch(/superuser/);
+    expect((explained as Error).message).toMatch(/GRANT SET ON PARAMETER session_replication_role/);
+    expect((explained as Error).cause).toBe(denied);
+  });
+
+  it('leaves any other error untouched', () => {
+    const other = new Error('connection refused');
+    expect(explainReplicaRoleFailure(other)).toBe(other);
   });
 });

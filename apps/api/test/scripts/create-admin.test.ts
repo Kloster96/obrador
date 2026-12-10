@@ -17,7 +17,7 @@ const db = getTestPrisma();
 const WEB = 'http://web.test';
 const input = {
   orgName: 'Montajes del Sur S.R.L.',
-  cuit: '30-12345678-9',
+  cuit: '30-12345678-1',
   email: 'Admin@Montajes.example.test',
   firstName: 'Mariana',
   lastName: 'Quiroga',
@@ -75,36 +75,36 @@ describe('createAdmin', () => {
   });
 
   it('resolves the same organization for a CUIT with and without dashes', async () => {
-    await createAdmin(db, { ...input, cuit: '30-12345678-9' }, { webBaseUrl: WEB });
+    await createAdmin(db, { ...input, cuit: '30-12345678-1' }, { webBaseUrl: WEB });
     const second = await createAdmin(
       db,
-      { ...input, cuit: '30123456789', email: 'otra@montajes.example.test' },
+      { ...input, cuit: '30123456781', email: 'otra@montajes.example.test' },
       { webBaseUrl: WEB },
     );
 
     expect(second.organizationCreated).toBe(false);
     const orgs = await db.organization.findMany();
     expect(orgs).toHaveLength(1);
-    expect(orgs[0]?.taxId).toBe('30-12345678-9'); // ONE canonical form is stored
+    expect(orgs[0]?.taxId).toBe('30-12345678-1'); // ONE canonical form is stored
     expect(await db.user.count()).toBe(2);
 
     // And the other way around: stored from the compact spelling, found with dashes.
     await createAdmin(
       db,
-      { ...input, cuit: '20111111111', email: 'c@montajes.example.test' },
+      { ...input, cuit: '20111111112', email: 'c@montajes.example.test' },
       { webBaseUrl: WEB },
     );
     await createAdmin(
       db,
-      { ...input, cuit: '20-11111111-1', email: 'd@montajes.example.test' },
+      { ...input, cuit: '20-11111111-2', email: 'd@montajes.example.test' },
       { webBaseUrl: WEB },
     );
-    expect(await db.organization.count({ where: { taxId: '20-11111111-1' } })).toBe(1);
+    expect(await db.organization.count({ where: { taxId: '20-11111111-2' } })).toBe(1);
     expect(await db.organization.count()).toBe(2);
   });
 
   it('ends with ONE organization when several runs with the same CUIT race', async () => {
-    const spellings = ['30-12345678-9', '30123456789'];
+    const spellings = ['30-12345678-1', '30123456781'];
     const runs = Array.from({ length: 6 }, (_, i) =>
       createAdmin(
         db,
@@ -125,12 +125,20 @@ describe('createAdmin', () => {
     await expect(
       createAdmin(
         db,
-        { ...input, cuit: '30-99999999-1', email: existing.email },
+        { ...input, cuit: '30-99999999-5', email: existing.email },
         { webBaseUrl: WEB },
       ),
     ).rejects.toThrow(/ya existe/i);
     expect(await db.organization.count()).toBe(before);
     expect(await db.userToken.count()).toBe(0);
+  });
+
+  it('refuses a CUIT with a wrong check digit and creates nothing', async () => {
+    await expect(
+      createAdmin(db, { ...input, cuit: '30-12345678-9' }, { webBaseUrl: WEB }),
+    ).rejects.toThrow(/cuit/i);
+    expect(await db.organization.count()).toBe(0);
+    expect(await db.user.count()).toBe(0);
   });
 
   it('does not write the token to the audit log', async () => {
@@ -145,7 +153,7 @@ describe('parseCreateAdminArgs', () => {
     '--org-name',
     'Montajes del Sur S.R.L.',
     '--cuit',
-    '30-12345678-9',
+    '30-12345678-1',
     '--email',
     'admin@example.test',
     '--first-name',
@@ -157,7 +165,7 @@ describe('parseCreateAdminArgs', () => {
   it('parses the five required flags', () => {
     expect(parseCreateAdminArgs(argv)).toEqual({
       orgName: 'Montajes del Sur S.R.L.',
-      cuit: '30-12345678-9',
+      cuit: '30-12345678-1',
       email: 'admin@example.test',
       firstName: 'Mariana',
       lastName: 'Quiroga',
@@ -165,8 +173,8 @@ describe('parseCreateAdminArgs', () => {
   });
 
   it('normalizes the CUIT to its canonical form', () => {
-    const compact = argv.map((a) => (a === '30-12345678-9' ? '30123456789' : a));
-    expect(parseCreateAdminArgs(compact).cuit).toBe('30-12345678-9');
+    const compact = argv.map((a) => (a === '30-12345678-1' ? '30123456781' : a));
+    expect(parseCreateAdminArgs(compact).cuit).toBe('30-12345678-1');
   });
 
   it('rejects missing flags, bad emails, bad CUITs and unknown flags', () => {
@@ -176,8 +184,19 @@ describe('parseCreateAdminArgs', () => {
       parseCreateAdminArgs(argv.map((a) => (a === 'admin@example.test' ? 'nope' : a))),
     ).toThrow(/email/);
     expect(() =>
-      parseCreateAdminArgs(argv.map((a) => (a === '30-12345678-9' ? '123' : a))),
+      parseCreateAdminArgs(argv.map((a) => (a === '30-12345678-1' ? '123' : a))),
     ).toThrow(/cuit/i);
+  });
+
+  it('rejects a CUIT with a wrong check digit without echoing it', () => {
+    let message = '';
+    try {
+      parseCreateAdminArgs(argv.map((a) => (a === '30-12345678-1' ? '30-87654321-9' : a)));
+    } catch (err) {
+      message = (err as Error).message;
+    }
+    expect(message).toMatch(/--cuit/);
+    expect(message).not.toContain('87654321');
   });
 });
 
@@ -215,7 +234,7 @@ describe('create-admin CLI wrapper (real process, test database)', () => {
     '--org-name',
     'Montajes del Sur S.R.L.',
     '--cuit',
-    '30-12345678-9',
+    '30-12345678-1',
     '--email',
     'cli.admin@example.test',
     '--first-name',

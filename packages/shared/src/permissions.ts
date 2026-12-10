@@ -22,6 +22,28 @@ export const PERMISSIONS = {
   'users.recovery-link': [ADMIN],
   'users.revoke-sessions': [ADMIN],
   'users.unlock': [ADMIN],
+  // Active SUPERVISORs of the organization (id and names only), to pick one for an employee.
+  'supervisors.read': [ADMIN, HSE],
+  // Clients (the companies the contractor works for)
+  'clients.read': EVERY_HUMAN_ROLE,
+  'clients.create': [ADMIN],
+  // Employees. SUPERVISOR reads only the employees assigned to them (object-level rule in the
+  // service), and DNI/CUIL come masked for SUPERVISOR and VIEWER.
+  'employees.read': EVERY_HUMAN_ROLE,
+  'employees.create': [ADMIN, HSE],
+  'employees.update': [ADMIN, HSE],
+  'employees.deactivate': [ADMIN, HSE],
+  // Employees without supervisor (e.g. theirs was deactivated), to reassign them.
+  'employees.read-unassigned': [ADMIN, HSE],
+  // Document types (the catalogue of documents the organization asks for). `scope` and
+  // `isMedical` never change after creation.
+  'document-types.read': EVERY_HUMAN_ROLE,
+  'document-types.create': [ADMIN, HSE],
+  'document-types.update': [ADMIN, HSE],
+  'document-types.deactivate': [ADMIN, HSE],
+  // Which document types each client requires.
+  'client-requirements.read': EVERY_HUMAN_ROLE,
+  'client-requirements.manage': [ADMIN, HSE],
 } as const satisfies Record<string, readonly Role[]>;
 
 export type Permission = keyof typeof PERMISSIONS;

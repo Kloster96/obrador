@@ -61,6 +61,8 @@ Mapeo a **OWASP Top 10 (2021)** y áreas de **ASVS nivel 1**.
 | A09 Logs y monitoreo (V7)             | pino con redacción de secretos; `AuditLog` con allowlist de campos (nunca hashes ni tokens); request id                     | `test/logger.test.ts`, `test/audit/audit.test.ts`, `test/http.test.ts`                                                        |
 | A04/A05 Abuso de recursos (V11)       | Rate limit por endpoint, límite de body, paginación con tope de 100, timeout                                                | `test/auth/rate-limit.test.ts`, `test/accounts/*.test.ts`, `test/http.test.ts`                                                |
 | Privacidad de respuestas (V8)         | Las respuestas no incluyen hashes ni secretos; auditoría sin datos sensibles                                                | `test/users/security.test.ts`                                                                                                 |
+| Minimización de datos personales (V8) | DNI y CUIL enmascarados en listados y para SUPERVISOR/VIEWER; fuera de logs (pino) y de la auditoría (allowlist)            | `test/employees/visibility.test.ts`, `test/logger.test.ts`, `test/employees/employees.test.ts`                                |
+| A01 Acceso a nivel de objeto (V4)     | SUPERVISOR solo ve a sus empleados asignados; el resto responde 404 (no 403); regla central en el servicio                  | `test/employees/visibility.test.ts`, `test/employees/isolation.test.ts`                                                       |
 | Emails (V5)                           | HTML escapado; sin contraseñas en los mensajes                                                                              | `test/mail/mail.test.ts`                                                                                                      |
 | Bootstrap (V2)                        | `create-admin` crea el primer ADMIN sin contraseña y sin guardar el token                                                   | `test/scripts/create-admin.test.ts`                                                                                           |
 
@@ -81,6 +83,33 @@ Fuente única: `PERMISSIONS` en `packages/shared/src/permissions.ts`. Lo que no 
 | Generar enlace de recuperación (`users.recovery-link`)             |  Sí   | No  |     No     |   No   |
 | Revocar todas las sesiones de un usuario (`users.revoke-sessions`) |  Sí   | No  |     No     |   No   |
 | Desbloquear una cuenta (`users.unlock`)                            |  Sí   | No  |     No     |   No   |
+| Listar supervisores activos (`supervisors.read`)                   |  Sí   | Sí  |     No     |   No   |
+| Ver clientes (`clients.read`)                                      |  Sí   | Sí  |     Sí     |   Sí   |
+| Crear clientes (`clients.create`)                                  |  Sí   | No  |     No     |   No   |
+| Ver empleados (`employees.read`) (1)                               |  Sí   | Sí  |     Sí     |   Sí   |
+| Crear empleados (`employees.create`)                               |  Sí   | Sí  |     No     |   No   |
+| Editar empleados (`employees.update`)                              |  Sí   | Sí  |     No     |   No   |
+| Desactivar y reactivar empleados (`employees.deactivate`)          |  Sí   | Sí  |     No     |   No   |
+| Ver empleados sin supervisor (`employees.read-unassigned`)         |  Sí   | Sí  |     No     |   No   |
+| Ver tipos de documento (`document-types.read`)                     |  Sí   | Sí  |     Sí     |   Sí   |
+| Crear tipos de documento (`document-types.create`)                 |  Sí   | Sí  |     No     |   No   |
+| Editar tipos de documento (`document-types.update`)                |  Sí   | Sí  |     No     |   No   |
+| Desactivar y reactivar tipos (`document-types.deactivate`)         |  Sí   | Sí  |     No     |   No   |
+| Ver requisitos de un cliente (`client-requirements.read`)          |  Sí   | Sí  |     Sí     |   Sí   |
+| Agregar y quitar requisitos (`client-requirements.manage`)         |  Sí   | Sí  |     No     |   No   |
+
+(1) SUPERVISOR ve **solo** los empleados que tiene asignados (el detalle de los demás responde 404; editar, desactivar y reactivar son 403 para el rol, sea cual sea el id), y DNI y CUIL salen enmascarados para SUPERVISOR y VIEWER. Ver [Datos personales de empleados](#datos-personales-de-empleados).
+
+### Datos personales de empleados
+
+El DNI y el CUIL son datos personales (Ley 25.326): se muestran completos solo a quien los necesita para trabajar.
+
+| Respuesta                          | ADMIN y HSE | SUPERVISOR y VIEWER |
+| ---------------------------------- | ----------- | ------------------- |
+| Listado (`GET /api/employees`)     | enmascarado | enmascarado         |
+| Detalle (`GET /api/employees/:id`) | completo    | enmascarado         |
+
+Máscaras: CUIL `20-12345678-6` se ve `**-****5678-*` (solo los últimos 4 dígitos del número: el prefijo y el verificador también se ocultan, porque junto con esos 4 dígitos acotan mucho el CUIL completo); DNI `12345678` se ve `****5678` (últimos 4). Si un valor no tiene el formato esperado, la máscara lo oculta entero. Los valores completos nunca van a los logs (pino los redacta) ni a la auditoría (la lista de campos permitidos no los incluye). Los errores de Prisma tampoco se loguean tal cual, porque su mensaje (y el `meta` de los errores del adaptador) repite los argumentos de la consulta, que pueden traer un DNI o un CUIL: se guarda solo el nombre, el código, el modelo y los campos de la restricción, y las líneas del stack sin el mensaje (`apps/api/src/db/prisma-error-log.ts`, probado en `test/http.test.ts`).
 
 Rutas públicas (sin sesión): `POST /api/auth/login`, `refresh`, `logout`, `forgot-password`, `reset-password`, `accept-invite` y `GET /health`. La lista de rutas públicas está en `test/route-guards.test.ts`: agregar una es una decisión explícita.
 

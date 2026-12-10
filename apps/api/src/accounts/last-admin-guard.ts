@@ -20,7 +20,12 @@ import { AppError } from '../http/errors.js';
  *  3. An isolation test with ADMINs in two organizations proves that a guard never sees nor locks
  *     another organization's ADMINs.
  *
- * Tests: test/accounts/last-admin-guard.test.ts. Do not add other queries to this module.
+ * The writer handed to `apply` also unassigns the employees of a user who stops being a SUPERVISOR
+ * (deactivation or role change), so that happens in the SAME transaction as the change itself.
+ * It is a plain Prisma `updateManyAndReturn`, not raw SQL, with the explicit organization condition.
+ *
+ * Tests: test/accounts/last-admin-guard.test.ts and test/users/supervisor-lifecycle.test.ts.
+ * Do not add other RAW queries to this module.
  */
 
 export type RoleName = 'ADMIN' | 'HSE' | 'SUPERVISOR' | 'VIEWER';
@@ -35,6 +40,11 @@ export interface TargetUpdate {
 export interface GuardedWriter {
   /** Writes to the target user inside the locked transaction (explicit organization condition). */
   updateTarget(data: TargetUpdate): Promise<{ id: string; role: RoleName; isActive: boolean }>;
+  /**
+   * Sets `supervisorId = null` on every employee supervised by the target user (explicit
+   * organization condition) and returns their ids, for the audit trail.
+   */
+  unassignSupervisedEmployees(): Promise<string[]>;
 }
 
 export interface LastAdminGuard {
@@ -89,6 +99,14 @@ export function createLastAdminGuard(prisma: PrismaClient): LastAdminGuard {
               where: { id: targetUserId, organizationId },
               select: { id: true, role: true, isActive: true },
             });
+          },
+          async unassignSupervisedEmployees() {
+            const rows = await tx.employee.updateManyAndReturn({
+              where: { supervisorId: targetUserId, organizationId },
+              data: { supervisorId: null },
+              select: { id: true },
+            });
+            return rows.map((row) => row.id);
           },
         });
       });

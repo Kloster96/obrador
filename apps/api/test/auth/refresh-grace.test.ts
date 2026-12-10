@@ -14,7 +14,12 @@ import {
   setCookies,
   signIn,
 } from '../support/api.js';
-import { disconnectTestPrisma, getTestPrisma, resetDatabase } from '../support/test-db.js';
+import {
+  disconnectTestPrisma,
+  explainReplicaRoleFailure,
+  getTestPrisma,
+  resetDatabase,
+} from '../support/test-db.js';
 
 const db = getTestPrisma();
 const HOURS = 60 * 60 * 1000;
@@ -244,31 +249,56 @@ describe('refresh grace period for the just-rotated token', () => {
     expect(jwt.decode(res.body.accessToken)).toMatchObject({ org: user.organizationId });
   });
 
-  it('never yields a session in another organization from a refresh token relabeled to it', async () => {
-    // Defense in depth behind the composite FK: if such a row existed anyway (constraint dropped
-    // by hand, restored backup), the scoped lookup of the user fails and nothing is issued. The
-    // row is forged with the FK triggers disabled for this one transaction only
-    // (session_replication_role = replica, needs a superuser test role, as in CI).
-    const { app, user, first, successor } = await rotatedSession();
-    const other = await createTestUser(db, { label: 'bob' });
-    await db.$transaction(async (tx) => {
-      await tx.$executeRaw`SET LOCAL session_replication_role = replica`;
-      await tx.refreshToken.updateMany({
-        where: { userId: user.id },
-        data: { organizationId: other.organizationId },
-      });
-    });
-    expect(await db.refreshToken.count({ where: { organizationId: other.organizationId } })).toBe(
-      2,
-    );
+  describe('refresh tokens relabeled to another organization (forged with the FK triggers off)', () => {
+    // Defense in depth behind the composite FK: if such rows existed anyway (constraint dropped
+    // by hand, restored backup), the scoped lookup of the user fails and nothing is issued. Rows
+    // are forged with the FK triggers disabled for one transaction only (session_replication_role
+    // = replica: needs a superuser test role, as in CI, or the GRANT SET ON PARAMETER of
+    // PostgreSQL 15+; without it the test fails with an explanation, never skips).
+    // Each case presents ONE token on its own freshly forged session: presenting both in a loop
+    // would let the first failure revoke the family and hide whether the second is really isolated.
+    async function relabeledSession() {
+      const session = await rotatedSession();
+      const other = await createTestUser(db, { label: 'bob' });
+      await db
+        .$transaction(async (tx) => {
+          await tx.$executeRaw`SET LOCAL session_replication_role = replica`;
+          await tx.refreshToken.updateMany({
+            where: { userId: session.user.id },
+            data: { organizationId: other.organizationId },
+          });
+        })
+        .catch((error: unknown) => {
+          throw explainReplicaRoleFailure(error);
+        });
+      expect(await db.refreshToken.count({ where: { organizationId: other.organizationId } })).toBe(
+        2,
+      );
+      return session;
+    }
 
-    for (const token of [first, successor]) {
-      const res = await refreshWith(app, token);
+    it('rejects the current (non-rotated) token at the scoped user lookup, not as reuse', async () => {
+      const { app, successor } = await relabeledSession();
+
+      const res = await refreshWith(app, successor);
       expect(res.status).toBe(401);
       expect(res.body.error.code).toBe('INVALID_TOKEN');
       expect(res.body.accessToken).toBeUndefined();
-    }
-    expect(await db.refreshToken.count()).toBe(2); // no successor issued under either org
-    expect(await auditActions()).not.toContain('AUTH_REFRESH_GRACE_USED');
+      expect(await db.refreshToken.count()).toBe(2); // no successor issued under either org
+      const actions = await auditActions();
+      expect(actions).not.toContain('AUTH_REFRESH_REUSE_DETECTED');
+      expect(actions).not.toContain('AUTH_REFRESH_GRACE_USED');
+    });
+
+    it('rejects the just-rotated token inside the grace period and issues nothing', async () => {
+      const { app, first } = await relabeledSession();
+
+      const res = await refreshWith(app, first);
+      expect(res.status).toBe(401);
+      expect(res.body.error.code).toBe('INVALID_TOKEN');
+      expect(res.body.accessToken).toBeUndefined();
+      expect(await db.refreshToken.count()).toBe(2);
+      expect(await auditActions()).not.toContain('AUTH_REFRESH_GRACE_USED');
+    });
   });
 });

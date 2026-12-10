@@ -24,6 +24,9 @@ export const paginationQuerySchema = z
   })
   .strict();
 
+/** `?flag=true|false` as a boolean (query strings are always text). */
+export const booleanQuery = z.enum(['true', 'false']).transform((value) => value === 'true');
+
 export type PaginationQuery = z.infer<typeof paginationQuerySchema>;
 
 export interface PageMeta {
