@@ -1,6 +1,7 @@
 import type { Express } from 'express';
 import { describe, expect, it } from 'vitest';
 import { guardKindOf } from '../src/auth/guards.js';
+import { uploadRequestTimeout } from '../src/http/request-timeout.js';
 import { buildTestApp } from './support/api.js';
 
 /**
@@ -87,6 +88,17 @@ describe('route enumeration', () => {
     // The same route, declared public by METHOD + path, is allowed.
     const publicPost = { ...unguardedGet, method: 'POST' };
     expect(findUnguarded([publicPost], PUBLIC_ROUTES)).toEqual([]);
+  });
+
+  it('gives the longer upload timeout to the two upload routes and to nothing else', () => {
+    const withLongerTimeout = routes
+      .filter((r) => r.handlers.includes(uploadRequestTimeout))
+      .map(routeKey)
+      .sort();
+    expect(withLongerTimeout).toEqual([
+      'POST /api/company-documents',
+      'POST /api/employees/:id/documents',
+    ]);
   });
 
   it('has no stale entries in the public allowlist', () => {

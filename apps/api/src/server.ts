@@ -7,6 +7,7 @@ import { createApiModule } from './composition.js';
 import { createPrismaClient } from './db/client.js';
 import { scopedPrisma } from './db/scoped-prisma.js';
 import { createExpiryJob, startExpiryScheduler } from './documents/expiry-job.js';
+import { nodeServerTimeouts } from './http/request-timeout.js';
 import { createSmtpMailer } from './mail/smtp-mailer.js';
 import { createS3Storage } from './storage/s3-storage.js';
 
@@ -65,9 +66,11 @@ function main(): void {
     logger.info({ port: env.PORT, nodeEnv: env.NODE_ENV }, 'API listening');
   });
 
-  // Node-level limits as a second line of defense against slow clients.
-  server.requestTimeout = env.REQUEST_TIMEOUT_MS;
-  server.headersTimeout = Math.min(env.REQUEST_TIMEOUT_MS, 15_000);
+  // Node-level limits as a second line of defense against slow clients (per server: the upload
+  // limit; the app-level timer keeps every other route at REQUEST_TIMEOUT_MS).
+  const nodeTimeouts = nodeServerTimeouts(env.REQUEST_TIMEOUT_MS);
+  server.requestTimeout = nodeTimeouts.requestTimeout;
+  server.headersTimeout = nodeTimeouts.headersTimeout;
 
   // Expired documents: in-process, checked every 15 minutes, runs at most once an hour. Tests never
   // start it (buildTestEnv does not know it); they call createExpiryJob directly. The job never

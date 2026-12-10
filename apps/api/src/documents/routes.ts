@@ -13,6 +13,7 @@ import { requireAuthContext, requirePermission } from '../auth/guards.js';
 import { singleFileUpload } from '../files/upload-middleware.js';
 import { clientInfo } from '../http/client-info.js';
 import { limiter } from '../http/rate-limit.js';
+import { uploadRequestTimeout } from '../http/request-timeout.js';
 import { validate } from '../http/validate.js';
 import type { DocumentContext, DocumentService } from './document-service.js';
 
@@ -24,8 +25,9 @@ export interface DocumentsRouterDeps {
 
 /**
  * Full paths; every route is requireAuth -> requirePermission(action) -> validate -> handler.
- * Upload routes add, in this order: the per-user rate limit and the multipart parser, so nobody
- * makes the server buffer a file without a session, the right role and quota left.
+ * Upload routes add, in this order: the per-user rate limit, the longer upload timeout (120 s
+ * instead of 30 s, for slow mobile links) and the multipart parser, so nobody makes the server
+ * buffer a file without a session, the right role and quota left.
  * Which employee a SUPERVISOR may reach is decided in the service.
  */
 export function createDocumentsRouter({
@@ -52,6 +54,7 @@ export function createDocumentsRouter({
     requireAuth,
     requirePermission('employee-documents.upload'),
     uploadLimit,
+    uploadRequestTimeout,
     singleFileUpload,
     validate({ params: idParamsSchema, body: uploadDocumentBodySchema }),
     async (req, res) => {
@@ -96,6 +99,7 @@ export function createDocumentsRouter({
     requireAuth,
     requirePermission('company-documents.upload'),
     uploadLimit,
+    uploadRequestTimeout,
     singleFileUpload,
     validate({ body: uploadDocumentBodySchema }),
     async (req, res) => {

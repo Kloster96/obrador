@@ -75,7 +75,7 @@ Flujo típico: `login` → usar el access token → cuando vence (`401 UNAUTHENT
 | 423  | `ACCOUNT_LOCKED`                                | Login con la cuenta bloqueada: 5 fallos seguidos, 15 min. Misma respuesta para emails inexistentes.                                                                     |
 | 429  | `RATE_LIMITED`                                  | Se superó el límite del endpoint (ver [seguridad.md](seguridad.md#rate-limiting)).                                                                                      |
 | 500  | `INTERNAL_ERROR`                                | Error inesperado (genérico).                                                                                                                                            |
-| 503  | `REQUEST_TIMEOUT`                               | El request tardó más del tiempo máximo (`REQUEST_TIMEOUT_MS`).                                                                                                          |
+| 503  | `REQUEST_TIMEOUT`                               | El request tardó más del tiempo máximo (`REQUEST_TIMEOUT_MS`, 30 s por defecto; las dos rutas de carga tienen 120 s).                                                   |
 
 ## Paginación
 
