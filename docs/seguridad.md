@@ -116,10 +116,14 @@ Fuente única: `PERMISSIONS` en `packages/shared/src/permissions.ts`. Lo que no 
 | Aprobar y rechazar documentos de la empresa (`company-documents.review`) |  Sí   | Sí  |     No     |   No   |
 | Ver la cola de revisión (`documents.review-queue`)                       |  Sí   | Sí  |     No     |   No   |
 | Ver documentos por vencer y vencidos (`documents.expiring`)              |  Sí   | Sí  |     No     |   No   |
+| Ver la habilitación de un empleado (`eligibility.read`) (3)              |  Sí   | Sí  |     Sí     |   Sí   |
+| Ver la matriz de habilitación (`eligibility.matrix`) (3)                 |  Sí   | Sí  |     Sí     |   Sí   |
 
 (1) SUPERVISOR ve **solo** los empleados que tiene asignados (el detalle de los demás responde 404; editar, desactivar y reactivar son 403 para el rol, sea cual sea el id), y DNI y CUIL salen enmascarados para SUPERVISOR y VIEWER. Ver [Datos personales de empleados](#datos-personales-de-empleados).
 
 (2) SUPERVISOR actúa **solo** sobre los empleados de su cuadrilla (el resto, `404`) y lo que carga queda siempre `PENDING_REVIEW`. VIEWER ve los metadatos (tipo, fechas, estado, resultado) pero **no descarga archivos**: un documento puede traer datos personales y quien solo consulta no los necesita.
+
+(3) Solo lectura y sin auditoría. SUPERVISOR ve **solo** su cuadrilla (en el detalle de un empleado ajeno, `404`; en la matriz, solo sus filas). La matriz expone legajo y nombre, nunca DNI ni CUIL. La fecha consultada puede ir hasta 31 días atrás y nunca al futuro.
 
 ### Datos personales de empleados
 
@@ -270,7 +274,7 @@ Cada ítem dice qué se decidió, por qué y cómo se mitiga.
 ### m) El job de vencimientos recorre las organizaciones sin tocar el cliente sin aislar
 
 - `documents/expiry-job.ts` marca como `EXPIRED` los documentos vencidos de **todas** las organizaciones. **No** es una excepción al aislamiento: el archivo no importa el cliente sin aislar ni está en la allowlist. La raíz de composición (`server.ts`) le inyecta `listOrganizations()` (solo `id` y `timezone`) y `scopeFor(organizationId)` (el cliente aislado de una organización), y todo lo que toca documentos corre con este último (detalle en [ADR-005](adr/ADR-005-multi-tenant-logico-por-organizacion.md)). El guard normal lo vigila como a cualquier otro archivo. Una organización que falla (por ejemplo, una zona horaria inválida) se informa en el log con solo el nombre y el código del error y no frena a las demás.
-- **Por qué no alcanza con el estado:** corre en el proceso de la API, se revisa cada 15 minutos y se ejecuta como máximo una vez por hora, así que un documento puede seguir `APPROVED` hasta una hora después de pasada su fecha. Quien decida la habilitación (tanda siguiente) tiene que comparar `expiryDate >= hoy` y no confiar solo en el estado.
+- **Por qué no alcanza con el estado:** corre en el proceso de la API, se revisa cada 15 minutos y se ejecuta como máximo una vez por hora, así que un documento puede seguir `APPROVED` hasta una hora después de pasada su fecha. La habilitación no usa el estado: compara fechas (`approvedAt`, vigencia) para la fecha consultada (ver `apps/api/src/eligibility`).
 
 ## Auditoría best-effort: qué escrituras pueden faltar
 
