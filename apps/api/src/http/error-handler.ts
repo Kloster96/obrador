@@ -1,4 +1,5 @@
 import type { ErrorRequestHandler, RequestHandler } from 'express';
+import { isPrismaError, prismaErrorForLog } from '../db/prisma-error-log.js';
 import { AppError, type ErrorBody } from './errors.js';
 
 export const notFoundHandler: RequestHandler = (req, res) => {
@@ -23,6 +24,8 @@ const isExposedClientError = (err: unknown): err is BodyParserError & { status: 
 /**
  * Uniform error responses. Unexpected errors are logged with their cause and stack, but the
  * client only gets a generic message: no stack traces, no internal messages, in any environment.
+ * A Prisma error is logged without its message, raw meta or stack header (they embed the call's
+ * arguments, which can be personal data): see db/prisma-error-log.ts.
  */
 export const errorHandler: ErrorRequestHandler = (err: unknown, req, res, next) => {
   if (res.headersSent) return next(err);
@@ -69,7 +72,8 @@ export const errorHandler: ErrorRequestHandler = (err: unknown, req, res, next) 
             requestId: req.id,
           };
   } else {
-    req.log.error({ err, method: req.method, path: req.path }, 'Unhandled error');
+    const logged = isPrismaError(err) ? prismaErrorForLog(err) : err;
+    req.log.error({ err: logged, method: req.method, path: req.path }, 'Unhandled error');
   }
 
   res.status(status).json({ error: body } satisfies ErrorBody);

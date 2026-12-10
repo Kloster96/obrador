@@ -7,6 +7,7 @@ import { INVITE_TTL_MS } from '../accounts/user-tokens.js';
 import { generateToken, hashToken } from '../auth/tokens.js';
 import { EnvValidationError, loadEnv } from '../config/env.js';
 import { createPrismaClient, type PrismaClient } from '../db/client.js';
+import { isPrismaError, prismaErrorForLog } from '../db/prisma-error-log.js';
 
 /**
  * Bootstrap CLI: creates the first organization and its first ADMIN (no password) plus an
@@ -163,7 +164,10 @@ async function main(): Promise<void> {
     console.log('Enlace de invitación (válido 72 h, un solo uso; no se vuelve a mostrar):');
     console.log(result.link);
   } catch (err) {
-    console.error(err instanceof Error ? err.message : err);
+    // A Prisma error's message embeds the call's arguments: print only its name and code.
+    console.error(
+      isPrismaError(err) ? prismaErrorForLog(err) : err instanceof Error ? err.message : err,
+    );
     process.exitCode = 1;
   } finally {
     await prisma.$disconnect();
