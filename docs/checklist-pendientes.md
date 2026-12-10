@@ -100,6 +100,7 @@ Hallazgos de la revisión de los arreglos (`4bc8c27..HEAD`). Ninguno es CRITICAL
 
 - [ ] Configurar el relay SMTP real de producción: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`/`SMTP_PASS` (como secretos) y TLS (`SMTP_SECURE=true` en el 465 o `SMTP_REQUIRE_TLS=true` en el 587; sin una de las dos la API no arranca en producción). Probar un envío real de invitación y de recuperación.
 - [ ] Configurar `TRUST_PROXY=1` en el servicio de la API de `infra/docker-compose.prod.yml` (detrás de Caddy) y verificar que las IPs reales de los clientes llegan al rate limiter y al registro de auditoría.
+- [ ] **Host público de descarga.** Configurar en Caddy un host (por ejemplo `archivos.<dominio>`) que haga de proxy al storage **solo** para `GET` y `HEAD` (cualquier otro método, `403`), y poner `S3_PUBLIC_ENDPOINT` con ese origen en la API. La API S3 (`S3_ENDPOINT`) queda en la red interna. Verificar que una URL firmada descarga desde afuera y que un `PUT` o un GET sin firma al host público fallan. Ojo con la firma: el host de la URL firmada es parte de lo firmado, así que Caddy tiene que reenviar el `Host` tal cual (o el storage tiene que aceptar ese host).
 
 ## Reevaluar más adelante
 

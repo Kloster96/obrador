@@ -47,6 +47,19 @@ describe('loadEnv', () => {
     );
   });
 
+  it('uses S3_ENDPOINT for presigned URLs unless S3_PUBLIC_ENDPOINT is set', () => {
+    expect(loadEnv(validEnv).S3_PUBLIC_ENDPOINT).toBe('http://localhost:9000');
+    const env = loadEnv({ ...validEnv, S3_PUBLIC_ENDPOINT: 'https://files.obrador.example' });
+    expect(env.S3_PUBLIC_ENDPOINT).toBe('https://files.obrador.example');
+    expect(env.S3_ENDPOINT).toBe('http://localhost:9000');
+  });
+
+  it('rejects an S3_PUBLIC_ENDPOINT that is not a URL', () => {
+    expect(() => loadEnv({ ...validEnv, S3_PUBLIC_ENDPOINT: 'files.example' })).toThrow(
+      /S3_PUBLIC_ENDPOINT/,
+    );
+  });
+
   it('parses S3_FORCE_PATH_STYLE=false', () => {
     expect(loadEnv({ ...validEnv, S3_FORCE_PATH_STYLE: 'false' }).S3_FORCE_PATH_STYLE).toBe(false);
   });

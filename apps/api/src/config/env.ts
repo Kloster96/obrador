@@ -64,7 +64,14 @@ const envSchema = z
       .min(1)
       .regex(/^postgres(ql)?:\/\//, 'must start with postgresql://'),
 
+    /** Internal S3 API (put/delete with write credentials). Never exposed to the internet. */
     S3_ENDPOINT: z.string().url(),
+    /**
+     * Host presigned download URLs point to (the browser fetches from it). Optional: defaults to
+     * S3_ENDPOINT, which is right in development. In production, the public download host behind
+     * Caddy that only forwards signed GETs.
+     */
+    S3_PUBLIC_ENDPOINT: z.string().url().optional(),
     S3_REGION: z.string().min(1).default('us-east-1'),
     S3_FORCE_PATH_STYLE: z
       .enum(['true', 'false'])
@@ -104,7 +111,8 @@ const envSchema = z
         message: 'SMTP_USER and SMTP_PASS must be set together',
       });
     }
-  });
+  })
+  .transform((env) => ({ ...env, S3_PUBLIC_ENDPOINT: env.S3_PUBLIC_ENDPOINT ?? env.S3_ENDPOINT }));
 
 export type Env = z.infer<typeof envSchema>;
 

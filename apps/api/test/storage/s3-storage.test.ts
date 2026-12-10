@@ -81,6 +81,33 @@ describe('S3 object storage (real server)', () => {
     expect((await fetch(url)).status).toBe(404);
   });
 
+  it('keeps the bucket private: an unsigned GET of a stored object is denied', async () => {
+    const key = `integration-test/${randomUUID()}`;
+    await storage.put(key, Buffer.from('%PDF-1.7 private'), 'application/pdf');
+    try {
+      const plain = new URL(`${config.bucket}/${key}`, `${config.endpoint.replace(/\/$/, '')}/`);
+      const response = await fetch(plain);
+      expect(response.status).toBe(403);
+      expect(await response.text()).not.toContain('private');
+    } finally {
+      await storage.delete(key);
+    }
+  });
+
+  it('writes and deletes through the internal endpoint and signs downloads for the public one', async () => {
+    // The public host does not even resolve: put and delete must not use it.
+    const split = createS3Storage({ ...config, publicEndpoint: 'http://files.obrador.invalid' });
+    const key = `integration-test/${randomUUID()}`;
+    await split.put(key, Buffer.from('%PDF-1.7'), 'application/pdf');
+    const url = await split.presignGet(key, {
+      expiresInSeconds: 60,
+      downloadFileName: 'x.pdf',
+      contentType: 'application/pdf',
+    });
+    expect(new URL(url).host).toBe('files.obrador.invalid');
+    await expect(split.delete(key)).resolves.toBeUndefined();
+  });
+
   it('does not fail when deleting a key that does not exist', async () => {
     await expect(storage.delete(`integration-test/${randomUUID()}`)).resolves.toBeUndefined();
   });

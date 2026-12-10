@@ -66,6 +66,7 @@ El CUIT se acepta con o sin guiones (`30-12345678-1` o `30123456781`) y se guard
 | `SMTP_REQUIRE_TLS`        | No               | `false`                            | Exige STARTTLS (puerto 587).                                                                          |
 | `SMTP_USER` / `SMTP_PASS` | No (secreto)     | —                                  | Credenciales del relay SMTP; las dos juntas o ninguna.                                                |
 | `REQUEST_TIMEOUT_MS`      | No               | `30000`                            | Tiempo máximo de un request.                                                                          |
+| `S3_PUBLIC_ENDPOINT`      | No               | el valor de `S3_ENDPOINT`          | Host al que apuntan las URLs firmadas de descarga (en producción, el host público detrás de Caddy).   |
 
 Para ver si quedó todo sano:
 
