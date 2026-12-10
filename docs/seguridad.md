@@ -97,7 +97,7 @@ Fuente única: `PERMISSIONS` en `packages/shared/src/permissions.ts`. Lo que no 
 | Ver requisitos de un cliente (`client-requirements.read`)          |  Sí   | Sí  |     Sí     |   Sí   |
 | Agregar y quitar requisitos (`client-requirements.manage`)         |  Sí   | Sí  |     No     |   No   |
 
-(1) SUPERVISOR ve **solo** los empleados que tiene asignados (los demás responden 404), y DNI y CUIL salen enmascarados para SUPERVISOR y VIEWER. Ver [Datos personales de empleados](#datos-personales-de-empleados).
+(1) SUPERVISOR ve **solo** los empleados que tiene asignados (el detalle de los demás responde 404; editar, desactivar y reactivar son 403 para el rol, sea cual sea el id), y DNI y CUIL salen enmascarados para SUPERVISOR y VIEWER. Ver [Datos personales de empleados](#datos-personales-de-empleados).
 
 ### Datos personales de empleados
 
