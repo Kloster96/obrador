@@ -327,6 +327,33 @@ describe('POST /api/employees/:id/documents', () => {
       expect(given.status).toBe(201);
     });
 
+    it('creates a document that is already past its expiry directly as EXPIRED', async () => {
+      const s = await setupDocuments();
+      // Today (Buenos Aires) is 2026-12-09: an expiry of the 8th is in the past.
+      const past = await send(s, { issueDate: '2026-11-01', expiryDate: '2026-12-08' });
+      expect(past.status).toBe(201);
+      expect(past.body.document).toMatchObject({
+        status: 'EXPIRED',
+        reviewedById: null,
+        reviewedAt: null,
+      });
+      // The expiry date is valid THROUGH that day: expiring today is still alive.
+      const today = await send(s, { issueDate: '2026-11-01', expiryDate: TODAY_BA });
+      expect(today.body.document.status).toBe('PENDING_REVIEW');
+      const noReview = await send(
+        s,
+        { issueDate: '2026-11-01', expiryDate: TODAY_BA },
+        'course',
+      );
+      expect(noReview.body.document.status).toBe('APPROVED');
+      const pastNoReview = await send(
+        s,
+        { issueDate: '2026-11-01', expiryDate: '2026-12-08' },
+        'course',
+      );
+      expect(pastNoReview.body.document.status).toBe('EXPIRED');
+    });
+
     it('rejects an expiry before the issue date', async () => {
       const s = await setupDocuments();
       const res = await send(s, { issueDate: '2026-12-05', expiryDate: '2026-12-04' });

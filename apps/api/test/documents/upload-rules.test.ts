@@ -75,6 +75,12 @@ describe('initialStatus', () => {
     expect(initialStatus('HSE', false)).toBe('APPROVED');
     expect(initialStatus('ADMIN', false)).toBe('APPROVED');
   });
+
+  it('is EXPIRED when the expiry is already past, whatever the role or the type', () => {
+    expect(initialStatus('ADMIN', false, true)).toBe('EXPIRED');
+    expect(initialStatus('HSE', true, true)).toBe('EXPIRED');
+    expect(initialStatus('SUPERVISOR', true, true)).toBe('EXPIRED');
+  });
 });
 
 describe('slugify and buildDownloadFileName', () => {

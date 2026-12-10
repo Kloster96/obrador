@@ -4,7 +4,7 @@ import { addDays } from '../time/today-in-time-zone.js';
 
 /** Pure rules of a document upload (dates, first status, download name): no I/O, unit tested. */
 
-export type DocumentStatus = 'PENDING_REVIEW' | 'APPROVED';
+export type DocumentStatus = 'PENDING_REVIEW' | 'APPROVED' | 'EXPIRED';
 
 /**
  * Dates of an upload, all `YYYY-MM-DD`. `today` is the date in the ORGANIZATION's time zone.
@@ -45,10 +45,17 @@ export function resolveDates(
 }
 
 /**
- * First status of an uploaded document. A SUPERVISOR's upload always waits for review (it comes
- * from the field); for the others the document type decides.
+ * First status of an uploaded document. One whose expiry is already past is EXPIRED right away
+ * (history: it never counts as valid and never enters the review queue). A SUPERVISOR's upload
+ * otherwise always waits for review (it comes from the field); for the others the document type
+ * decides.
  */
-export function initialStatus(role: Role, requiresReview: boolean): DocumentStatus {
+export function initialStatus(
+  role: Role,
+  requiresReview: boolean,
+  expired = false,
+): DocumentStatus {
+  if (expired) return 'EXPIRED';
   if (role === 'SUPERVISOR') return 'PENDING_REVIEW';
   return requiresReview ? 'PENDING_REVIEW' : 'APPROVED';
 }

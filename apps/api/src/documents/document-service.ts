@@ -235,12 +235,9 @@ export function createDocumentService(deps: DocumentServiceDeps): DocumentServic
     const organization = await db.organization.findUniqueOrThrow({
       where: { id: actor.organizationId },
     });
+    const today = todayInTimeZone(organization.timezone, now());
     const dates = resolveDates(
-      {
-        issueDate: body.issueDate,
-        expiryDate: body.expiryDate,
-        today: todayInTimeZone(organization.timezone, now()),
-      },
+      { issueDate: body.issueDate, expiryDate: body.expiryDate, today },
       type.defaultValidityDays,
     );
     return {
@@ -249,7 +246,8 @@ export function createDocumentService(deps: DocumentServiceDeps): DocumentServic
       issueDate: toDbDate(dates.issueDate),
       expiryDate: toDbDate(dates.expiryDate),
       medicalResult: type.isMedical ? (body.medicalResult ?? null) : null,
-      status: initialStatus(actor.role, type.requiresReview),
+      // Valid THROUGH its expiry date: only a date strictly before today is already expired.
+      status: initialStatus(actor.role, type.requiresReview, dates.expiryDate < today),
     };
   }
 

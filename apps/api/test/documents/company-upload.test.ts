@@ -13,6 +13,29 @@ afterAll(disconnectTestPrisma);
 const pdf = { buffer: PDF_BYTES };
 
 describe('POST /api/company-documents', () => {
+  it('creates an already expired company document directly as EXPIRED', async () => {
+    const s = await setupDocuments();
+    const res = await upload(s.app, s.hse, '/api/company-documents', {
+      file: pdf,
+      fields: {
+        documentTypeId: s.types.company.id,
+        issueDate: '2025-12-01',
+        expiryDate: '2026-12-08',
+      },
+    });
+    expect(res.status).toBe(201);
+    expect(res.body.document.status).toBe('EXPIRED');
+    const today = await upload(s.app, s.hse, '/api/company-documents', {
+      file: pdf,
+      fields: {
+        documentTypeId: s.types.company.id,
+        issueDate: '2025-12-01',
+        expiryDate: '2026-12-09',
+      },
+    });
+    expect(today.body.document.status).toBe('APPROVED');
+  });
+
   it('stores a company document: key under the organization, auto-approved when no review is needed', async () => {
     const s = await setupDocuments();
     const res = await upload(s.app, s.hse, '/api/company-documents', {
