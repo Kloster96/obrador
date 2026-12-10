@@ -78,7 +78,7 @@ Flujo típico: `login` → usar el access token → cuando vence (`401 UNAUTHENT
 | 503  | `REQUEST_TIMEOUT`                               | El request tardó más del tiempo máximo (`REQUEST_TIMEOUT_MS`, 30 s por defecto; las dos rutas de carga tienen 120 s).                                                   |
 | 400  | `INVALID_IDEMPOTENCY_KEY`                       | El encabezado `Idempotency-Key` de una carga no es un UUID.                                                                                                             |
 | 422  | `IDEMPOTENCY_KEY_REUSED`                        | Esa `Idempotency-Key` ya se usó para otra carga (otro empleado, otro tipo, o empresa en vez de empleado).                                                               |
-| 408  | `UPLOAD_TOO_SLOW`                               | El cuerpo de la carga llegó a menos de 32 KB cada 15 s y se cortó la conexión. Reintentá con mejor señal y el mismo `Idempotency-Key`.                                  |
+| 408  | `UPLOAD_TOO_SLOW`                               | El cuerpo de la carga promedió menos de 32 KB cada 15 s desde que entró y se cortó la conexión. Reintentá con mejor señal y el mismo `Idempotency-Key`.                 |
 | 429  | `UPLOADS_IN_PROGRESS`                           | La cuenta ya tiene 2 cargas de archivos en curso. Trae `Retry-After: 5`; esperá a que termine una.                                                                      |
 | 503  | `UPLOADS_BUSY`                                  | Hay demasiadas cargas de archivos en curso en el servidor (4 a la vez). Trae `Retry-After: 5`; reintentá con el mismo `Idempotency-Key`.                                |
 

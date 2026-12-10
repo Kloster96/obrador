@@ -13,7 +13,8 @@ import { dropSlowBodyAfterResponse } from '../http/request-timeout.js';
  * client retries (with the same Idempotency-Key). Per PROCESS: with several instances, each has
  * its own slots.
  * A user may hold at most MAX_UPLOADS_PER_USER of them (429 UPLOADS_IN_PROGRESS beyond that), and a
- * body that moves slower than MIN_UPLOAD_BYTES_PER_WINDOW per window is cut with 408.
+ * body whose average since admission drops below MIN_UPLOAD_BYTES_PER_WINDOW per window is cut
+ * with 408.
  *
  * A declared `Content-Length` above 10 MB plus the form overhead is refused with 413 right away,
  * without reading a byte of the body. A chunked request (no Content-Length) is still capped by
@@ -29,7 +30,10 @@ export const MAX_CONCURRENT_UPLOADS = 4;
  */
 export const MAX_UPLOADS_PER_USER = 2;
 
-/** The body must bring at least this many bytes in each window (about 2 KB/s: a very weak link). */
+/**
+ * On average since admission, the body must bring at least this many bytes per window (about
+ * 2 KB/s: a very weak link).
+ */
 export const MIN_UPLOAD_BYTES_PER_WINDOW = 32 * 1024;
 export const UPLOAD_RATE_WINDOW_MS = 15_000;
 
@@ -128,21 +132,21 @@ export function uploadGate(
 }
 
 /**
- * Cuts a body that trickles in: every UPLOAD_RATE_WINDOW_MS it must have brought at least
- * MIN_UPLOAD_BYTES_PER_WINDOW bytes (read from the socket counter, so the stream is not touched)
- * until it is fully received. Otherwise it answers 408 and drops the connection, freeing the slot
- * long before the 120 s route limit. Same trick as the request timer: `next` is called again with
- * the error and the error handler answers.
+ * Cuts a body that trickles in: checked every UPLOAD_RATE_WINDOW_MS until it is fully received,
+ * the AVERAGE since admission must be at least MIN_UPLOAD_BYTES_PER_WINDOW per elapsed window
+ * (read from the socket counter, so the stream is not touched). A fast upload that stalls for a
+ * window (a mobile cell handover) has banked enough to survive it; a trickle does not. Otherwise
+ * it answers 408 and drops the connection, freeing the slot long before the 120 s route limit.
+ * Same trick as the request timer: `next` is called again with the error and the error handler
+ * answers.
  */
 function watchBodyPace(req: Request, res: Response, next: NextFunction): void {
-  let seen = req.socket.bytesRead;
+  const admittedAt = req.socket.bytesRead;
+  let windows = 0;
   const timer = setInterval(() => {
     if (req.complete) return clearInterval(timer);
-    const now = req.socket.bytesRead;
-    if (now - seen >= MIN_UPLOAD_BYTES_PER_WINDOW) {
-      seen = now;
-      return;
-    }
+    windows += 1;
+    if (req.socket.bytesRead - admittedAt >= MIN_UPLOAD_BYTES_PER_WINDOW * windows) return;
     clearInterval(timer);
     dropSlowBodyAfterResponse(req, res);
     next(

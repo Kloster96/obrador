@@ -193,6 +193,33 @@ describe('uploadGate minimum throughput', () => {
     expect(next).not.toHaveBeenCalled();
   });
 
+  it('does not cut a fast body that stalls for one full window (a cell handover)', () => {
+    const { req, next } = admitted();
+    req.socket.bytesRead += MIN_UPLOAD_BYTES_PER_WINDOW * 4;
+    vi.advanceTimersByTime(UPLOAD_RATE_WINDOW_MS);
+    // Nothing at all during the second window: the average since admission is still above pace.
+    vi.advanceTimersByTime(UPLOAD_RATE_WINDOW_MS);
+    req.socket.bytesRead += MIN_UPLOAD_BYTES_PER_WINDOW;
+    vi.advanceTimersByTime(UPLOAD_RATE_WINDOW_MS);
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('cuts a body whose average since admission falls below the minimum pace', () => {
+    const { req, next } = admitted();
+    req.socket.bytesRead += MIN_UPLOAD_BYTES_PER_WINDOW * 2;
+    vi.advanceTimersByTime(UPLOAD_RATE_WINDOW_MS);
+    // Then half the pace each window: 2.5, 3 windows' worth after windows 2 and 3 (still fine),
+    // 3.5 after window 4, below the 4 windows' worth required.
+    for (let i = 0; i < 2; i += 1) {
+      req.socket.bytesRead += MIN_UPLOAD_BYTES_PER_WINDOW / 2;
+      vi.advanceTimersByTime(UPLOAD_RATE_WINDOW_MS);
+    }
+    expect(next).not.toHaveBeenCalled();
+    req.socket.bytesRead += MIN_UPLOAD_BYTES_PER_WINDOW / 2;
+    vi.advanceTimersByTime(UPLOAD_RATE_WINDOW_MS);
+    expect(errorOf(next)).toMatchObject({ status: 408, code: 'UPLOAD_TOO_SLOW' });
+  });
+
   it('stops watching once the body is fully received', () => {
     const { req, next } = admitted();
     req.complete = true;
