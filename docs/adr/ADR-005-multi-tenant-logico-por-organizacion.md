@@ -83,7 +83,9 @@ La regla "la organización conserva al menos un ADMIN activo" no se puede cumpli
 
 Además, `test/unscoped-client-guard.test.ts` lista el módulo en la allowlist con un comentario, y los tests de concurrencia (`Promise.all` contra la base real) prueban que de dos operaciones simultáneas exactamente una tiene éxito y la otra recibe `409 CONFLICT`.
 
-**No agregar otras consultas a ese módulo.** Cualquier otra necesidad de SQL crudo es una nueva excepción y requiere su propio ADR.
+**Desasignar empleados en la misma transacción.** Cuando un SUPERVISOR se desactiva o cambia de rol, sus empleados quedan sin supervisor (`docs/reglas-de-negocio.md`, supuesto 17). Para que ese cambio y la desactivación (o el cambio de rol) se confirmen juntos, el escritor que el guard le pasa a `apply` también ofrece `unassignSupervisedEmployees()`: un `updateManyAndReturn` de Prisma (no SQL crudo) sobre `Employee` con `"organizationId"` explícito, igual que el resto de lo que corre en la transacción. _Vigila:_ `test/users/supervisor-lifecycle.test.ts` (incluye que nunca toca empleados de otra organización).
+
+**No agregar otras consultas crudas a ese módulo.** Cualquier otra necesidad de SQL crudo es una nueva excepción y requiere su propio ADR.
 
 ## Consecuencias
 

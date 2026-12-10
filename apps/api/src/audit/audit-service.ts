@@ -33,6 +33,8 @@ export const AUDIT_ACTIONS = [
   'EMPLOYEE_UPDATED',
   'EMPLOYEE_DEACTIVATED',
   'EMPLOYEE_ACTIVATED',
+  /** The employee's SUPERVISOR was deactivated or changed role: `supervisorId` became null. */
+  'EMPLOYEE_SUPERVISOR_UNASSIGNED',
   'DOCUMENT_TYPE_CREATED',
   'DOCUMENT_TYPE_UPDATED',
   'DOCUMENT_TYPE_DEACTIVATED',
