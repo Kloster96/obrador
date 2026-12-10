@@ -29,9 +29,10 @@ import type { PrismaClient } from './client.js';
  *    would reach other models without the injection. Write each model with its own call.
  *  - Operations this extension does not know.
  *
- * NOT covered by design
- *  - The database does not enforce that a child row belongs to the same organization as its parent
- *    (no composite foreign keys yet): see docs/checklist-pendientes.md, "Principio de la Fase 2".
+ * NOT covered by this extension (covered elsewhere)
+ *  - That a child row belongs to the same organization as its parent: the database enforces it with
+ *    composite foreign keys (`[x, organizationId]` -> `[id, organizationId]`), see ADR-005 and
+ *    test/schema-composite-relations.test.ts.
  *  - Interactive transactions ($transaction(async tx => ...)) keep the same scope inside `tx`, but
  *    business code must not open them: the only allowed one is the per-user session lock in
  *    auth/session-lock.ts (enforced by test/auth/session-serialization.test.ts).
