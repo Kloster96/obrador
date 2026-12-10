@@ -106,6 +106,14 @@ Hallazgos de la revisión de los arreglos (`89d23da..HEAD`). Ninguno es CRITICAL
   - Los documentos creados con la regla vieja de N días conservan su vencimiento anterior (solo afecta datos de desarrollo).
   - El nombre del índice `EmployeeDocument_organizationId_uploadedById_idempotencyKey_key` tiene justo 63 caracteres, el límite de PostgreSQL.
 
+## Deuda de la revisión de la Fase 2 (tanda 5)
+
+- [ ] **Doble continuación tras 408/503 en subidas (prioridad alta).** Si el resto del cuerpo llega antes del `finish`, multer llama a `next()` y el handler guarda el archivo y crea la fila aunque el cliente ya recibió el error; sin `Idempotency-Key`, el reintento duplica. Arreglo: una marca en `res` (o mirar `res.headersSent`) que corte antes del handler (`files/upload-gate.ts`, `http/request-timeout.ts`).
+- [ ] **El `req.destroy()` en el `finish` con cuerpo sin leer manda un RST** y el cliente casi nunca ve el 408/503. Arreglo: destruir con un pequeño retraso, o documentar que la web trate un error de red en la subida como "demasiado lenta" (`http/request-timeout.ts`).
+- [ ] **Las consultas de habilitación cargan todo el historial de documentos** de los tipos exigidos. Arreglo: acotar con `issueDate <= D` (`eligibility/eligibility-service.ts`).
+- [ ] **El paso de drift del CI depende de que `npm test` haya migrado la base.** Arreglo: correr `npm run db:deploy -w @obrador/api` antes de `db:drift`, documentar que compara contra `DATABASE_URL` (en local, la base de desarrollo tiene que estar migrada) y sumar `db:drift` a la tabla de comandos de `CLAUDE.md` (`.github/workflows/`, `apps/api/package.json`).
+- [ ] **`organization.timezone` no se valida como zona IANA.** Hoy ningún endpoint ni script la escribe (queda el valor por defecto de `schema.prisma`), pero `todayInTimeZone` y `endOfDayInTimeZone` tiran `RangeError` con una zona inválida. Arreglo: validarla con `Intl.supportedValuesOf('timeZone')` (o probando `Intl.DateTimeFormat`) cuando se agregue la edición de la organización o un parámetro en `create-admin` (`time/today-in-time-zone.ts`).
+
 ## Fase 4
 
 - [ ] **El control de horas tiene que usar la habilitación.** Al cargar o aprobar un parte, la compuerta llama al **mismo** servicio de habilitación (`eligibility-service`) con `date` = la fecha del parte (tiene que estar dentro de los 31 días que admite la ventana, supuesto 41) y el cliente de la obra; no reimplementa la regla ni usa solo `status`. Un parte de más de 31 días necesita decidir qué hacer (rechazar la carga, o ampliar la ventana a propósito).
