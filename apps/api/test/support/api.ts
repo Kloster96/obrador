@@ -9,6 +9,7 @@ import type { RefreshTokenCleanup } from '../../src/auth/refresh-token-cleanup.j
 import { createLogger } from '../../src/config/logger.js';
 import { createFakeMailer, type FakeMailer } from '../../src/mail/fake-mailer.js';
 import { tokenFromText } from '../../src/mail/templates.js';
+import type { UploadSlots } from '../../src/files/upload-gate.js';
 import { createFakeStorage, type FakeStorage } from '../../src/storage/fake-storage.js';
 import { getTestPrisma } from './test-db.js';
 import { TEST_PASSWORD, testHasher, type TestUser } from './auth-helpers.js';
@@ -39,6 +40,8 @@ export interface TestAppOptions {
   storage?: FakeStorage;
   /** The clock of the API (document dates). Defaults to the real one. */
   now?: () => Date;
+  /** Upload slots (default: a fresh set per app), so a test can hold them. */
+  uploadSlots?: UploadSlots;
 }
 
 /**
@@ -61,6 +64,7 @@ export function buildTestEnv(options: TestAppOptions = {}): {
     mailer,
     storage,
     ...(options.now ? { now: options.now } : {}),
+    ...(options.uploadSlots ? { uploadSlots: options.uploadSlots } : {}),
     webBaseUrl: TEST_WEB_BASE_URL,
     logger: createLogger('silent'),
     cleanup: options.cleanup ?? NO_PURGE,

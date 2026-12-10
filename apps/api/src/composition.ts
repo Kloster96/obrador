@@ -16,6 +16,7 @@ import { createQueueRouter } from './documents/queue-routes.js';
 import { createQueueService } from './documents/queue-service.js';
 import { createReviewRouter } from './documents/review-routes.js';
 import { createReviewService } from './documents/review-service.js';
+import { createUploadSlots, type UploadSlots } from './files/upload-gate.js';
 import type { ObjectStorage } from './storage/object-storage.js';
 import { createEmployeeService } from './employees/employee-service.js';
 import { createEmployeesRouter } from './employees/routes.js';
@@ -54,6 +55,8 @@ export interface ApiModuleDeps {
   storage: ObjectStorage;
   /** Clock (default: the real one). Tests inject a fixed one to sit right at midnight. */
   now?: () => Date;
+  /** In-flight upload slots (default: one set for this process). Tests inject one to hold it. */
+  uploadSlots?: UploadSlots;
 }
 
 export interface ApiModule {
@@ -73,6 +76,7 @@ export function createApiModule({
   cleanup,
   storage,
   now = () => new Date(),
+  uploadSlots = createUploadSlots(),
 }: ApiModuleDeps): ApiModule {
   const scopeFor = (organizationId: string) => scopedPrisma(prisma, organizationId);
   const audit = createAuditService(prisma);
@@ -133,7 +137,7 @@ export function createApiModule({
       app.use(createDocumentTypesRouter({ documentTypes, requireAuth }));
       app.use(createClientRequirementsRouter({ requirements, requireAuth }));
       app.use(createSupervisorsRouter({ supervisors, requireAuth }));
-      app.use(createDocumentsRouter({ documents, requireAuth, config }));
+      app.use(createDocumentsRouter({ documents, requireAuth, config, uploadSlots }));
       app.use(createReviewRouter({ review, requireAuth }));
       app.use(createQueueRouter({ queues, requireAuth }));
     },

@@ -1,6 +1,9 @@
+import { request as httpRequest } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import request from 'supertest';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { MAX_UPLOAD_BYTES } from '@obrador/shared';
+import { createUploadSlots, MAX_UPLOAD_REQUEST_BYTES } from '../../src/files/upload-gate.js';
 import { signIn } from '../support/api.js';
 import { HEIC_BYTES, JPEG_BYTES, PDF_BYTES, PNG_BYTES } from '../support/files.js';
 import { setupDocuments, TODAY_BA, upload, type DocumentsSetup } from '../support/documents.js';
@@ -469,5 +472,81 @@ describe('POST /api/employees/:id/documents', () => {
     expect(dump).not.toContain(s.mine.dni);
     expect(dump).not.toContain('fileKey');
     expect(dump).not.toContain('sha256');
+  });
+});
+
+describe('upload concurrency and declared size', () => {
+  const path = (s: DocumentsSetup) => `/api/employees/${s.mine.id}/documents`;
+  const fields = (s: DocumentsSetup) => ({
+    documentTypeId: s.types.art.id,
+    issueDate: '2026-12-01',
+  });
+
+  it('answers 503 UPLOADS_BUSY while every upload slot is taken, and works once one frees up', async () => {
+    const uploadSlots = createUploadSlots(2);
+    const s = await setupDocuments({ uploadSlots });
+    const held = [uploadSlots.tryAcquire(), uploadSlots.tryAcquire()];
+
+    const busy = await upload(s.app, s.admin, path(s), { file: pdf, fields: fields(s) });
+    expect(busy.status).toBe(503);
+    expect(busy.body.error.code).toBe('UPLOADS_BUSY');
+    expect(busy.headers['retry-after']).toBe('5');
+    expect(s.storage.objects.size).toBe(0);
+    expect(await db.employeeDocument.count()).toBe(0);
+
+    held[0]?.();
+    const ok = await upload(s.app, s.admin, path(s), { file: pdf, fields: fields(s) });
+    expect(ok.status).toBe(201);
+    held[1]?.();
+    expect(uploadSlots.inFlight()).toBe(0);
+  });
+
+  it('frees the slot after a failed upload too', async () => {
+    const uploadSlots = createUploadSlots(1);
+    const s = await setupDocuments({ uploadSlots });
+    const bad = await upload(s.app, s.admin, path(s), {
+      file: { buffer: Buffer.from('not a pdf') },
+      fields: fields(s),
+    });
+    expect(bad.status).toBe(415);
+    expect(uploadSlots.inFlight()).toBe(0);
+    const ok = await upload(s.app, s.admin, path(s), { file: pdf, fields: fields(s) });
+    expect(ok.status).toBe(201);
+  });
+
+  it('refuses a declared Content-Length above the limit before reading the body (413)', async () => {
+    const s = await setupDocuments();
+    const { accessToken } = await signIn(s.app, s.admin);
+    const server = s.app.listen(0, '127.0.0.1');
+    await new Promise<void>((resolve) => server.once('listening', resolve));
+    try {
+      const { port } = server.address() as AddressInfo;
+      // Only the headers are sent: the answer must come without waiting for 10 MB of body.
+      const answer = await new Promise<{ status: number; body: string }>((resolve, reject) => {
+        const req = httpRequest({
+          host: '127.0.0.1',
+          port,
+          method: 'POST',
+          path: path(s),
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'multipart/form-data; boundary=x',
+            'Content-Length': String(MAX_UPLOAD_REQUEST_BYTES + 1),
+          },
+        });
+        req.on('response', (res) => {
+          let body = '';
+          res.on('data', (chunk: Buffer) => (body += chunk.toString()));
+          res.on('end', () => resolve({ status: res.statusCode ?? 0, body }));
+        });
+        req.on('error', reject);
+        req.flushHeaders();
+      });
+      expect(answer.status).toBe(413);
+      expect(JSON.parse(answer.body).error.code).toBe('FILE_TOO_LARGE');
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
   });
 });

@@ -59,7 +59,7 @@ Flujo típico: `login` → usar el access token → cuando vence (`401 UNAUTHENT
 | 409  | `EMPLOYEE_INACTIVE`                             | Se intentó cargar un documento a un empleado dado de baja.                                                                                                              |
 | 409  | `CONFLICT`                                      | Email ya usado, regla "siempre un ADMIN activo", estado que no admite la acción, o un cambio simultáneo que impidió guardar (reintentá).                                |
 | 413  | `PAYLOAD_TOO_LARGE`                             | Body de más de 1 MB.                                                                                                                                                    |
-| 413  | `FILE_TOO_LARGE`                                | El archivo pesa más de 10 MB.                                                                                                                                           |
+| 413  | `FILE_TOO_LARGE`                                | El archivo pesa más de 10 MB (o el `Content-Length` declarado supera 10 MB más el formulario: se rechaza sin leer el cuerpo).                                           |
 | 415  | `UNSUPPORTED_FILE_TYPE`                         | El contenido del archivo no es PDF, JPG ni PNG (se mira el contenido, no el nombre). Si es HEIC, el mensaje explica cómo sacar la foto en JPG desde el iPhone.          |
 | 415  | `UNSUPPORTED_MEDIA_TYPE`                        | Charset distinto de UTF-8 (`charset=latin1`) o `Content-Encoding` no soportado. Se envía JSON en UTF-8.                                                                 |
 | 422  | `INVALID_SUPERVISOR`                            | El supervisor asignado no existe en la organización, está desactivado o no tiene rol `SUPERVISOR`.                                                                      |
@@ -76,6 +76,7 @@ Flujo típico: `login` → usar el access token → cuando vence (`401 UNAUTHENT
 | 429  | `RATE_LIMITED`                                  | Se superó el límite del endpoint (ver [seguridad.md](seguridad.md#rate-limiting)).                                                                                      |
 | 500  | `INTERNAL_ERROR`                                | Error inesperado (genérico).                                                                                                                                            |
 | 503  | `REQUEST_TIMEOUT`                               | El request tardó más del tiempo máximo (`REQUEST_TIMEOUT_MS`, 30 s por defecto; las dos rutas de carga tienen 120 s).                                                   |
+| 503  | `UPLOADS_BUSY`                                  | Hay demasiadas cargas de archivos en curso en el servidor (4 a la vez). Trae `Retry-After: 5`; reintentá con el mismo `Idempotency-Key`.                                |
 
 ## Paginación
 

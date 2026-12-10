@@ -10,6 +10,7 @@ import {
 } from '@obrador/shared';
 import type { AuthConfig } from '../auth/auth-config.js';
 import { requireAuthContext, requirePermission } from '../auth/guards.js';
+import { uploadGate, type UploadSlots } from '../files/upload-gate.js';
 import { singleFileUpload } from '../files/upload-middleware.js';
 import { clientInfo } from '../http/client-info.js';
 import { limiter } from '../http/rate-limit.js';
@@ -21,21 +22,26 @@ export interface DocumentsRouterDeps {
   documents: DocumentService;
   requireAuth: RequestHandler;
   config: AuthConfig;
+  /** In-flight upload slots of this process (shared by both upload routes). */
+  uploadSlots: UploadSlots;
 }
 
 /**
  * Full paths; every route is requireAuth -> requirePermission(action) -> validate -> handler.
  * Upload routes add, in this order: the per-user rate limit, the longer upload timeout (120 s
- * instead of 30 s, for slow mobile links) and the multipart parser, so nobody makes the server
- * buffer a file without a session, the right role and quota left.
+ * instead of 30 s, for slow mobile links), the admission gate (declared size and in-flight slots,
+ * see files/upload-gate.ts) and the multipart parser, so nobody makes the server buffer a file
+ * without a session, the right role, quota left and a free slot.
  * Which employee a SUPERVISOR may reach is decided in the service.
  */
 export function createDocumentsRouter({
   documents,
   requireAuth,
   config,
+  uploadSlots,
 }: DocumentsRouterDeps): Router {
   const router = Router();
+  const admitUpload = uploadGate(uploadSlots);
   const uploadLimit = limiter(config.rateLimits.uploadDocument, {
     keyGenerator: (req) => `user:${requireAuthContext(req).auth.user.id}`,
   });
@@ -55,6 +61,7 @@ export function createDocumentsRouter({
     requirePermission('employee-documents.upload'),
     uploadLimit,
     uploadRequestTimeout,
+    admitUpload,
     singleFileUpload,
     validate({ params: idParamsSchema, body: uploadDocumentBodySchema }),
     async (req, res) => {
@@ -100,6 +107,7 @@ export function createDocumentsRouter({
     requirePermission('company-documents.upload'),
     uploadLimit,
     uploadRequestTimeout,
+    admitUpload,
     singleFileUpload,
     validate({ body: uploadDocumentBodySchema }),
     async (req, res) => {
