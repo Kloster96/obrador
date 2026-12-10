@@ -108,6 +108,12 @@ interface DocumentTypeRow {
 
 /** Roles that may see the SHA-256 of a document. */
 const HASH_ROLES: readonly string[] = ['ADMIN', 'HSE'];
+/**
+ * Roles that may see the medical result (health data, a sensitive category under Ley 25.326) and
+ * the rejection reason (free text that may carry personal details). A SUPERVISOR only reaches
+ * their own crew. VIEWER gets the document without those two keys.
+ */
+const SENSITIVE_FIELD_ROLES: readonly string[] = ['ADMIN', 'HSE', 'SUPERVISOR'];
 
 /** File extension of a stored (detected) mimetype, for the download name. */
 const EXTENSIONS: Record<string, string> = {
@@ -136,12 +142,13 @@ export function toDocumentDto(
     ...(HASH_ROLES.includes(actor.role) ? { sha256: row.sha256 } : {}),
     issueDate: isoDate(row.issueDate),
     expiryDate: isoDate(row.expiryDate),
-    medicalResult: row.medicalResult ?? null,
+    ...(SENSITIVE_FIELD_ROLES.includes(actor.role)
+      ? { medicalResult: row.medicalResult ?? null, rejectionReason: row.rejectionReason }
+      : {}),
     status: row.status,
     uploadedById: row.uploadedById,
     reviewedById: row.reviewedById,
     reviewedAt: row.reviewedAt?.toISOString() ?? null,
-    rejectionReason: row.rejectionReason,
     createdAt: row.createdAt.toISOString(),
   };
 }

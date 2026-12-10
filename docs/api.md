@@ -521,7 +521,7 @@ El objeto documento (`DocumentDto`):
   "sizeBytes": 183422,
   "sha256": "…",
   "issueDate": "2026-12-01",
-  "expiryDate": "2027-12-01",
+  "expiryDate": "2027-11-30",
   "medicalResult": null,
   "status": "PENDING_REVIEW",
   "uploadedById": "…",
@@ -532,7 +532,7 @@ El objeto documento (`DocumentDto`):
 }
 ```
 
-`employeeId` es `null` en los documentos de la empresa. `mimeType` es el tipo **detectado** por el contenido, no el que declaró el cliente. `sha256` solo se incluye para ADMIN y HSE. En los documentos médicos `hasFile` es `false` y `mimeType`, `sizeBytes` y `sha256` son `null`. `status` es `PENDING_REVIEW`, `APPROVED`, `REJECTED` o `EXPIRED`.
+`employeeId` es `null` en los documentos de la empresa. `mimeType` es el tipo **detectado** por el contenido, no el que declaró el cliente. `sha256` solo se incluye para ADMIN y HSE. `medicalResult` (dato de salud) y `rejectionReason` (texto libre) solo se incluyen para ADMIN, HSE y SUPERVISOR (que solo llega a su cuadrilla); para el VIEWER esas dos claves **no vienen** en la respuesta (supuesto 27). En los documentos médicos `hasFile` es `false` y `mimeType`, `sizeBytes` y `sha256` son `null`. `status` es `PENDING_REVIEW`, `APPROVED`, `REJECTED` o `EXPIRED`.
 
 #### `POST /api/employees/:id/documents` y `POST /api/company-documents`
 
@@ -552,7 +552,7 @@ Errores: `400 VALIDATION_ERROR` (campos), `400 BAD_REQUEST` (formulario ilegible
 
 #### `GET /api/employees/:id/documents` y `GET /api/company-documents`
 
-Query: `page`, `limit` (ver [paginación](#paginación)), `status` y `documentTypeId`. `200` → `{ "data": [DocumentDto], "meta": { … } }`, del más nuevo al más viejo (el historial completo, también los reemplazados). Los ve cualquier rol humano (el VIEWER solo metadatos).
+Query: `page`, `limit` (ver [paginación](#paginación)), `status` y `documentTypeId`. `200` → `{ "data": [DocumentDto], "meta": { … } }`, del más nuevo al más viejo (el historial completo, también los reemplazados). Los ve cualquier rol humano; el VIEWER recibe solo metadatos: sin `sha256`, `medicalResult` ni `rejectionReason`.
 
 #### `GET /api/employee-documents/:id/download` y `GET /api/company-documents/:id/download`
 

@@ -79,7 +79,11 @@ export type UploadDocumentBody = z.infer<typeof uploadDocumentBodySchema>;
 export type ListEmployeeDocumentsQuery = z.infer<typeof listEmployeeDocumentsQuerySchema>;
 export type ListCompanyDocumentsQuery = z.infer<typeof listCompanyDocumentsQuerySchema>;
 
-/** A stored document. The storage key is never exposed; the hash only to ADMIN and HSE. */
+/**
+ * A stored document. The storage key is never exposed; the hash only to ADMIN and HSE; the medical
+ * result (health data, Ley 25.326) and the rejection reason (free text) only to ADMIN, HSE and
+ * SUPERVISOR (who only reaches their own crew): VIEWER gets metadata without those keys.
+ */
 export interface DocumentDto {
   id: string;
   /** Null for company documents. */
@@ -94,12 +98,14 @@ export interface DocumentDto {
   sha256?: string | null;
   issueDate: string;
   expiryDate: string;
-  medicalResult: MedicalResult | null;
+  /** Present only for ADMIN, HSE and SUPERVISOR. */
+  medicalResult?: MedicalResult | null;
   status: DocumentStatus;
   uploadedById: string;
   reviewedById: string | null;
   reviewedAt: string | null;
-  rejectionReason: string | null;
+  /** Present only for ADMIN, HSE and SUPERVISOR. */
+  rejectionReason?: string | null;
   createdAt: string;
 }
 

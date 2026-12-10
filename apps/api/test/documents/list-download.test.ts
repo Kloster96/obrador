@@ -86,6 +86,45 @@ describe('GET /api/employees/:id/documents', () => {
     expect(JSON.stringify(admin.body)).not.toContain('fileKey');
   });
 
+  it('shows the medical result and the rejection reason to ADMIN, HSE and the SUPERVISOR, never to VIEWER', async () => {
+    const { s, art, medical } = await withDocuments();
+    await db.employeeDocument.update({
+      where: { id: art.id },
+      data: { status: 'REJECTED', rejectionReason: 'Foto borrosa', reviewedById: s.hse.id },
+    });
+    const own = `/api/employees/${s.mine.id}/documents`;
+    type Row = { id: string; medicalResult?: string | null; rejectionReason?: string | null };
+    const byId = (body: { data: Row[] }) => new Map(body.data.map((d) => [d.id, d]));
+
+    for (const user of [s.admin, s.hse, s.sergio]) {
+      const rows = byId((await get(s, user, own)).body);
+      expect(rows.get(medical.id)?.medicalResult).toBe('FIT');
+      expect(rows.get(art.id)?.rejectionReason).toBe('Foto borrosa');
+    }
+
+    const viewer = await get(s, s.viewer, own);
+    expect(viewer.body.meta.total).toBe(3);
+    for (const row of viewer.body.data as Row[]) {
+      expect(row).not.toHaveProperty('medicalResult');
+      expect(row).not.toHaveProperty('rejectionReason');
+    }
+    expect(JSON.stringify(viewer.body)).not.toContain('Foto borrosa');
+  });
+
+  it('hides the rejection reason of company documents from VIEWER too', async () => {
+    const { s, company } = await withDocuments();
+    await db.companyDocument.update({
+      where: { id: company.id },
+      data: { status: 'REJECTED', rejectionReason: 'Póliza vencida', reviewedById: s.hse.id },
+    });
+    const admin = await get(s, s.admin, '/api/company-documents');
+    expect(admin.body.data[0].rejectionReason).toBe('Póliza vencida');
+    const viewer = await get(s, s.viewer, '/api/company-documents');
+    expect(viewer.body.data[0].id).toBe(company.id);
+    expect(viewer.body.data[0]).not.toHaveProperty('rejectionReason');
+    expect(viewer.body.data[0]).not.toHaveProperty('medicalResult');
+  });
+
   it("answers 404 to a SUPERVISOR asking for another crew's employee", async () => {
     const { s } = await withDocuments();
     const other = await get(s, s.silvia, `/api/employees/${s.mine.id}/documents`);
