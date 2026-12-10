@@ -6,6 +6,7 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { createLastAdminGuard } from '../../src/accounts/last-admin-guard.js';
 import { AppError } from '../../src/http/errors.js';
 import { createTestUser } from '../support/auth-helpers.js';
+import { createTestEmployee } from '../support/factories.js';
 import { buildTestApp, signIn } from '../support/api.js';
 import { disconnectTestPrisma, getTestPrisma, resetDatabase } from '../support/test-db.js';
 
@@ -200,6 +201,37 @@ describe('last-admin guard: organization isolation (condition 3)', () => {
       guard.run(a.organizationId, foreign.id, (tx) => tx.updateTarget({ role: 'VIEWER' })),
     ).rejects.toThrow();
     expect((await db.user.findUniqueOrThrow({ where: { id: foreign.id } })).role).toBe('ADMIN');
+  });
+});
+
+describe('last-admin guard: unassignSupervisedEmployees isolation', () => {
+  beforeEach(resetDatabase);
+
+  it("org A's guard never unassigns the employees supervised by a user of org B", async () => {
+    const adminA = await createTestUser(db, { label: 'a' });
+    const adminB = await createTestUser(db, { label: 'b' });
+    const supervisorB = await createTestUser(db, {
+      label: 'sup-b',
+      role: 'SUPERVISOR',
+      organizationId: adminB.organizationId,
+    });
+    const employeeB = await createTestEmployee(db, {
+      organizationId: adminB.organizationId,
+      supervisorId: supervisorB.id,
+    });
+
+    // Called directly (no service load(), which would 404 first): only the guard's own explicit
+    // organization condition stands between org A and org B's rows.
+    const unassigned = await createLastAdminGuard(db).run(
+      adminA.organizationId,
+      supervisorB.id,
+      (tx) => tx.unassignSupervisedEmployees(),
+    );
+
+    expect(unassigned).toEqual([]);
+    expect(
+      (await db.employee.findUniqueOrThrow({ where: { id: employeeB.id } })).supervisorId,
+    ).toBe(supervisorB.id);
   });
 });
 
