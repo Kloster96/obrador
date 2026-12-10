@@ -24,6 +24,10 @@ const ALLOWLIST = new Set([
   // inside a transaction; the scoped client refuses raw queries by design. Three conditions are
   // enforced by test/accounts/last-admin-guard.test.ts. Do NOT add more queries to this module.
   'accounts/last-admin-guard.ts',
+  // DELIBERATE unscoped read (ADR-005): lists organization ids and time zones so the expiry job can
+  // then work per organization with the SCOPED client. The only unscoped call allowed in it is
+  // organization.findMany with select { id, timezone }; watched by the last test of this file.
+  'documents/expiry-job.ts',
   'audit/audit-service.ts', // audit rows with a null organization (failed login, unknown email)
 ]);
 
@@ -52,5 +56,28 @@ describe('unscoped Prisma client guard', () => {
     for (const entry of ALLOWLIST) {
       expect(existing.has(entry)).toBe(true);
     }
+  });
+
+  it('lets documents/expiry-job.ts use the unscoped client ONLY to list organization ids and time zones', () => {
+    const source = readFileSync(join(srcDir, 'documents/expiry-job.ts'), 'utf8')
+      // comments may mention anything; only code counts
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/\/\/.*$/gm, '')
+      .replace(/\s+/g, ' ')
+      .replace(/,\s*([}\]])/g, ' $1');
+
+    // The two ONLY allowed uses of the unscoped `deps.prisma`.
+    const allowed = [
+      'deps.prisma.organization.findMany({ select: { id: true, timezone: true } })',
+      'scopedPrisma(deps.prisma, organization.id)',
+    ];
+    let rest = source;
+    for (const snippet of allowed) {
+      expect(rest, `missing: ${snippet}`).toContain(snippet);
+      rest = rest.replaceAll(snippet, '');
+    }
+    // What is left may declare the `prisma` property type, never use the client.
+    expect(rest.match(/(?<![\w-])prisma(?![\w-])(?!\s*:)/g)).toBeNull();
+    expect(rest).not.toMatch(/\$(queryRaw|executeRaw|transaction|queryRawUnsafe|executeRawUnsafe)/);
   });
 });

@@ -5,6 +5,7 @@ import { buildAuthConfig } from './auth/auth-config.js';
 import { createPasswordHasher, hashProfileFor } from './auth/password-hasher.js';
 import { createApiModule } from './composition.js';
 import { createPrismaClient } from './db/client.js';
+import { createExpiryJob, startExpiryScheduler } from './documents/expiry-job.js';
 import { createSmtpMailer } from './mail/smtp-mailer.js';
 import { createS3Storage } from './storage/s3-storage.js';
 
@@ -66,8 +67,15 @@ function main(): void {
   server.requestTimeout = env.REQUEST_TIMEOUT_MS;
   server.headersTimeout = Math.min(env.REQUEST_TIMEOUT_MS, 15_000);
 
+  // Expired documents: in-process, checked every 15 minutes, runs at most once an hour. Tests never
+  // start it (buildTestEnv does not know it); they call createExpiryJob directly.
+  const stopExpiryScheduler = startExpiryScheduler(
+    createExpiryJob({ prisma, audit: api.audit, logger }),
+  );
+
   const shutdown = (signal: string): void => {
     logger.info({ signal }, 'Shutting down');
+    stopExpiryScheduler();
     server.close(() => void prisma.$disconnect().finally(() => process.exit(0)));
   };
   process.on('SIGTERM', () => shutdown('SIGTERM'));

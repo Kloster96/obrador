@@ -55,7 +55,7 @@ Con relaciones reales en el esquema se revisó si convenía soportar `include`, 
 
 ### Allowlist del cliente sin aislar
 
-`test/unscoped-client-guard.test.ts` falla si un archivo fuera de la lista importa `db/client` o el cliente generado. Sumar un archivo ahí es una decisión de seguridad que se ve en la revisión. Hoy: lecturas por email o token antes de conocer la organización (login, recuperación, aceptar invitación), el contador de bloqueo (`LoginThrottle`, sin organización), filas de auditoría sin organización, `create-admin`, la raíz de composición y, por la excepción de abajo, el guard del último ADMIN.
+`test/unscoped-client-guard.test.ts` falla si un archivo fuera de la lista importa `db/client` o el cliente generado. Sumar un archivo ahí es una decisión de seguridad que se ve en la revisión. Hoy: lecturas por email o token antes de conocer la organización (login, recuperación, aceptar invitación), el contador de bloqueo (`LoginThrottle`, sin organización), filas de auditoría sin organización, `create-admin`, la raíz de composición y, por las excepciones de abajo, el guard del último ADMIN y el job de vencimientos.
 
 ## Alternativas
 
@@ -87,11 +87,22 @@ Además, `test/unscoped-client-guard.test.ts` lista el módulo en la allowlist c
 
 **No agregar otras consultas crudas a ese módulo.** Cualquier otra necesidad de SQL crudo es una nueva excepción y requiere su propio ADR.
 
+## EXCEPCIÓN: el job de vencimientos lista las organizaciones
+
+El job que pasa los documentos vencidos a `EXPIRED` (`apps/api/src/documents/expiry-job.ts`) tiene que recorrer **todas** las organizaciones y no hay request (ni organización) que lo origine. Una decisión del autor lo autoriza a usar el cliente sin aislar para **una sola cosa**: leer `organization.findMany({ select: { id, timezone } })`. Con eso arma, por cada organización, `scopedPrisma(prisma, organization.id)` y todo lo demás (los `updateMany` de documentos de empleados y de la empresa) corre aislado. No es SQL crudo y no lee ningún dato de negocio ni personal: el id y la zona horaria de una organización.
+
+Condiciones, **las dos obligatorias**:
+
+1. **Un solo uso del cliente sin aislar:** `prisma.organization.findMany({ select: { id: true, timezone: true } })`. Ninguna otra consulta, ningún `$queryRaw`, `$executeRaw` ni `$transaction` en ese archivo.
+2. **Todo lo demás, aislado:** el archivo está en la allowlist de `test/unscoped-client-guard.test.ts` con un comentario que lo explica.
+
+_Vigila:_ el último test de `test/unscoped-client-guard.test.ts` ("lets documents/expiry-job.ts use the unscoped client ONLY to list organization ids and time zones"): lee el archivo sin comentarios y falla si aparece cualquier uso del cliente sin aislar fuera de esos dos fragmentos exactos (el `findMany` con ese `select` y la llamada a `scopedPrisma`), o si aparece SQL crudo o una transacción. Es un escaneo de texto, simple a propósito: no prueba que el código sea correcto, prueba que nadie le sume una consulta sin tocar el test (y el test se ve en la revisión). La independencia entre organizaciones y la falla de una sin frenar a las otras están probadas en `test/documents/expiry-job.test.ts`.
+
 ## Consecuencias
 
 - Los endpoints de negocio nuevos son seguros por defecto: usan `req.db` y no pueden mezclar organizaciones.
 - Olvidarse del aislamiento falla fuerte (error o test rojo), no en silencio.
 - Una fila hija de otra organización que su padre es imposible en la base, no solo en el código; una relación nueva sin clave compuesta hace fallar el test del esquema.
-- Hay tres lugares donde el código mira más allá de una organización (lookups previos al login, auditoría sin organización, create-admin); están en la allowlist y se revisan.
+- Hay cuatro lugares donde el código mira más allá de una organización (lookups previos al login, auditoría sin organización, create-admin, y la lista de organizaciones del job de vencimientos); están en la allowlist y se revisan.
 - La excepción del último ADMIN agrega una superficie de SQL crudo, mínima y con tres condiciones vigiladas por tests.
 - Si el producto crece, RLS puede sumarse como segunda capa sin cambiar el código de negocio.
