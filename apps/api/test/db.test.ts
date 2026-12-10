@@ -43,7 +43,7 @@ describe('test database', () => {
 
   it('truncates all tables between tests', async () => {
     const db = getTestPrisma();
-    await db.organization.create({ data: { legalName: 'Demo S.A.', taxId: '30-00000000-0' } });
+    await db.organization.create({ data: { legalName: 'Demo S.A.', taxId: '30-00000000-7' } });
     expect(await db.organization.count()).toBe(1);
     await resetDatabase();
     expect(await db.organization.count()).toBe(0);
@@ -52,9 +52,9 @@ describe('test database', () => {
   it('does not allow two organizations with the same taxId', async () => {
     const db = getTestPrisma();
     await resetDatabase();
-    await db.organization.create({ data: { legalName: 'Uno S.A.', taxId: '30-12345678-9' } });
+    await db.organization.create({ data: { legalName: 'Uno S.A.', taxId: '30-12345678-1' } });
     await expect(
-      db.organization.create({ data: { legalName: 'Dos S.A.', taxId: '30-12345678-9' } }),
+      db.organization.create({ data: { legalName: 'Dos S.A.', taxId: '30-12345678-1' } }),
     ).rejects.toMatchObject({ code: 'P2002' });
   });
 });

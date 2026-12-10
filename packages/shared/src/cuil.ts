@@ -1,22 +1,15 @@
 /**
  * CUIL (Argentine employee tax id) and DNI helpers.
  *
- * Unlike CUIT (see cuit.ts, which accepts fictitious values), a CUIL IS validated with its check
- * digit: employees are real people and a typo here would silently attach a document to the wrong
- * person. Test and demo data therefore use fictitious numbers with a valid check digit.
+ * A CUIL is validated with its check digit (same algorithm as a CUIT, see cuit.ts): employees are
+ * real people and a typo here would silently attach a document to the wrong person. Test and demo
+ * data therefore use fictitious numbers with a valid check digit.
  */
+import { cuitCheckDigit } from './cuit.js';
+
 const CUIL_PATTERN = /^(?:(\d{2})-(\d{8})-(\d)|(\d{2})(\d{8})(\d))$/;
 /** Prefixes assigned to people (30 and 33 are companies). */
 const PERSON_PREFIXES = new Set(['20', '23', '24', '27']);
-const CHECK_WEIGHTS = [5, 4, 3, 2, 7, 6, 5, 4, 3, 2];
-
-function checkDigit(first10: string): number | null {
-  const sum = [...first10].reduce((acc, digit, i) => acc + Number(digit) * CHECK_WEIGHTS[i]!, 0);
-  const remainder = 11 - (sum % 11);
-  if (remainder === 11) return 0;
-  // 10 has no digit: such numbers are issued with another prefix, so this one is not valid.
-  return remainder === 10 ? null : remainder;
-}
 
 /**
  * Returns the canonical `NN-NNNNNNNN-N` form, or null when the input is not a valid CUIL
@@ -28,7 +21,7 @@ export function normalizeCuil(input: string): string | null {
   const [prefix, body, check] =
     match[1] !== undefined ? [match[1], match[2]!, match[3]!] : [match[4]!, match[5]!, match[6]!];
   if (!PERSON_PREFIXES.has(prefix!)) return null;
-  if (checkDigit(`${prefix}${body}`) !== Number(check)) return null;
+  if (cuitCheckDigit(`${prefix}${body}`) !== Number(check)) return null;
   return `${prefix}-${body}-${check}`;
 }
 

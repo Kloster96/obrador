@@ -234,10 +234,10 @@ describe('ClientRequirement', () => {
   async function fixtures() {
     const { a, b } = await twoOrganizations();
     const clientA = await db.client.create({
-      data: { organizationId: a.organizationId, name: 'Cliente A', taxId: '30-00000101-0' },
+      data: { organizationId: a.organizationId, name: 'Cliente A', taxId: '30-00000101-1' },
     });
     const clientB = await db.client.create({
-      data: { organizationId: b.organizationId, name: 'Cliente B', taxId: '30-00000102-0' },
+      data: { organizationId: b.organizationId, name: 'Cliente B', taxId: '30-00000103-8' },
     });
     const typeA = await db.documentType.create({
       data: { organizationId: a.organizationId, name: 'ART', scope: 'EMPLOYEE' },

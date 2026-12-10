@@ -131,7 +131,7 @@ describe('create-admin after the leftover normalization', () => {
 
   it('joins the organization whose CUIT was stored with a single dash', async () => {
     const existing = await db.organization.create({
-      data: { legalName: 'Montajes del Sur S.A.', taxId: '30-123456789' },
+      data: { legalName: 'Montajes del Sur S.A.', taxId: '30-123456781' },
     });
     const migration = new pg.Client({
       connectionString: assertTestDatabaseUrl(process.env.DATABASE_URL),
@@ -147,7 +147,7 @@ describe('create-admin after the leftover normalization', () => {
       db,
       {
         orgName: 'Montajes del Sur S.A.',
-        cuit: '30-12345678-9',
+        cuit: '30-12345678-1',
         email: 'admin@montajes.example.test',
         firstName: 'Ana',
         lastName: 'Perez',

@@ -2,6 +2,7 @@ import request from 'supertest';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { createTestUser } from '../support/auth-helpers.js';
 import { buildTestApp, signIn } from '../support/api.js';
+import { nextTaxId } from '../support/factories.js';
 import { disconnectTestPrisma, getTestPrisma, resetDatabase } from '../support/test-db.js';
 
 const db = getTestPrisma();
@@ -14,7 +15,7 @@ async function setup() {
 
 const body = (overrides: Record<string, unknown> = {}) => ({
   name: 'Planta Norte S.A.',
-  taxId: '30-11111111-0',
+  taxId: '30-11111111-8',
   ...overrides,
 });
 
@@ -28,7 +29,7 @@ describe('POST /api/clients', () => {
     const res = await request(app)
       .post('/api/clients')
       .set(auth)
-      .send(body({ taxId: '30111111110' }));
+      .send(body({ taxId: '30111111118' }));
 
     expect(res.status).toBe(201);
     expect(Object.keys(res.body.client).sort()).toEqual([
@@ -40,7 +41,7 @@ describe('POST /api/clients', () => {
     ]);
     expect(res.body.client).toMatchObject({
       name: 'Planta Norte S.A.',
-      taxId: '30-11111111-0',
+      taxId: '30-11111111-8',
       active: true,
     });
     const row = await db.client.findUniqueOrThrow({ where: { id: res.body.client.id } });
@@ -52,14 +53,14 @@ describe('POST /api/clients', () => {
       entityType: 'Client',
       entityId: res.body.client.id,
     });
-    expect(audit.after).toMatchObject({ name: 'Planta Norte S.A.', taxId: '30-11111111-0' });
+    expect(audit.after).toMatchObject({ name: 'Planta Norte S.A.', taxId: '30-11111111-8' });
   });
 
   it('answers 409 CLIENT_TAX_ID_TAKEN for the same CUIT, whatever the spelling', async () => {
     const { app, auth } = await setup();
     await request(app).post('/api/clients').set(auth).send(body()).expect(201);
 
-    for (const taxId of ['30-11111111-0', '30111111110']) {
+    for (const taxId of ['30-11111111-8', '30111111118']) {
       const dup = await request(app)
         .post('/api/clients')
         .set(auth)
@@ -89,13 +90,29 @@ describe('POST /api/clients', () => {
       body({ active: false }),
       body({ id: '3f2b6d0e-0000-4000-8000-000000000009' }),
       body({ taxId: '30-123' }),
-      { taxId: '30-11111111-0' },
+      body({ taxId: '30-87654321-9' }), // wrong check digit (the right one is 0)
+      { taxId: '30-11111111-8' },
     ]) {
       const res = await request(app).post('/api/clients').set(auth).send(bad);
       expect(res.status, JSON.stringify(bad)).toBe(400);
       expect(res.body.error.code).toBe('VALIDATION_ERROR');
+      expect(JSON.stringify(res.body)).not.toContain('87654321');
     }
     expect(await db.client.count()).toBe(0);
+  });
+
+  it('keeps working for an organization whose stored CUIT has a wrong check digit', async () => {
+    // Organizations created before the check-digit rule are never re-validated when read.
+    const app = buildTestApp();
+    const org = await db.organization.create({
+      data: { legalName: 'Vieja S.A.', taxId: '30-12345678-9' },
+    });
+    const admin = await createTestUser(db, { label: 'vieja', organizationId: org.id });
+    const { auth } = await signIn(app, admin);
+
+    expect((await request(app).get('/api/auth/me').set(auth)).status).toBe(200);
+    await request(app).post('/api/clients').set(auth).send(body()).expect(201);
+    expect((await request(app).get('/api/clients').set(auth)).body.meta.total).toBe(1);
   });
 
   it('is ADMIN only: HSE, SUPERVISOR and VIEWER get 403, no session gets 401', async () => {
@@ -126,7 +143,7 @@ describe('GET /api/clients', () => {
         data: {
           organizationId: admin.organizationId,
           name: `Cliente ${i}`,
-          taxId: `30-0000000${i}-0`,
+          taxId: nextTaxId(),
           active: i !== 1,
         },
       });

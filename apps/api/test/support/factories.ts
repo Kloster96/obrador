@@ -1,9 +1,20 @@
-import { normalizeCuil } from '@obrador/shared';
+import { normalizeCuil, normalizeCuit } from '@obrador/shared';
 import type { PrismaClient } from '../../src/db/client.js';
 
 let taxIdCounter = 0;
-/** A distinct, well-formed (fictitious) CUIT per call: Organization.taxId is unique. */
-export const nextTaxId = (): string => `30-${String(++taxIdCounter).padStart(8, '0')}-0`;
+/**
+ * A distinct, VALID (check digit) fictitious CUIT per call: Organization.taxId is unique. The check
+ * digit comes from the production normalizer; a number without one (remainder 10) is skipped.
+ */
+export function nextTaxId(): string {
+  for (;;) {
+    const body = String(++taxIdCounter).padStart(8, '0');
+    for (let check = 0; check <= 9; check++) {
+      const candidate = normalizeCuit(`30-${body}-${check}`);
+      if (candidate) return candidate;
+    }
+  }
+}
 
 /** Creates an organization with one active user (unscoped: test setup only). */
 export async function createOrgWithUser(

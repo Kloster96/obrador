@@ -2,11 +2,17 @@ import { z } from 'zod';
 import { normalizeCuit } from './cuit.js';
 import { booleanQuery, paginationQuerySchema, type PageMeta } from './pagination.js';
 
-/** CUIT in the one canonical form stored in the database (same normalizer as Organization). */
+/**
+ * CUIT in the one canonical form stored in the database (same normalizer as Organization), with a
+ * valid check digit. The issue never repeats the submitted value.
+ */
 export const cuitSchema = z.string().transform((value, ctx) => {
   const cuit = normalizeCuit(value);
   if (cuit === null) {
-    ctx.addIssue({ code: 'custom', message: 'must look like 30-12345678-9 or 30123456789' });
+    ctx.addIssue({
+      code: 'custom',
+      message: 'must be a valid CUIT (e.g. 30-12345678-1 or 30123456781)',
+    });
     return z.NEVER;
   }
   return cuit;

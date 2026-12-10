@@ -46,7 +46,7 @@ describe('employees and clients are isolated by organization', () => {
     const { app, adminA, b } = await twoOrganizations();
     const employee = await createTestEmployee(db, { organizationId: adminA.organizationId });
     await db.client.create({
-      data: { organizationId: adminA.organizationId, name: 'Cliente de A', taxId: '30-00000042-0' },
+      data: { organizationId: adminA.organizationId, name: 'Cliente de A', taxId: '30-00000042-2' },
     });
 
     const employees = await request(app).get('/api/employees').set(b);

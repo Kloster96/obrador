@@ -314,7 +314,7 @@ El objeto cliente (`ClientDto`):
 {
   "id": "…",
   "name": "Planta Norte S.A.",
-  "taxId": "30-11111111-0",
+  "taxId": "30-11111111-8",
   "active": true,
   "createdAt": "2026-12-09T12:00:00.000Z"
 }
@@ -322,12 +322,12 @@ El objeto cliente (`ClientDto`):
 
 #### `POST /api/clients`
 
-| Campo   | Tipo   | Notas                                                                            |
-| ------- | ------ | -------------------------------------------------------------------------------- |
-| `name`  | string | 2 a 200 caracteres (se recortan los espacios)                                    |
-| `taxId` | string | CUIT, con o sin guiones (`30-11111111-0` o `30111111110`); se guarda con guiones |
+| Campo   | Tipo   | Notas                                                                                                           |
+| ------- | ------ | --------------------------------------------------------------------------------------------------------------- |
+| `name`  | string | 2 a 200 caracteres (se recortan los espacios)                                                                   |
+| `taxId` | string | CUIT, con o sin guiones (`30-11111111-8` o `30111111118`), con dígito verificador válido; se guarda con guiones |
 
-Cualquier otro campo (`organizationId`, `active`, `id`…) da `400`. `201` → `{ "client": ClientDto }`. Errores: `400 VALIDATION_ERROR`, `409 CLIENT_TAX_ID_TAKEN` (mismo CUIT en la organización, en cualquier grafía).
+Cualquier otro campo (`organizationId`, `active`, `id`…) da `400`. `201` → `{ "client": ClientDto }`. Errores: `400 VALIDATION_ERROR` (también si el dígito verificador del CUIT no es válido; el error no repite el valor), `409 CLIENT_TAX_ID_TAKEN` (mismo CUIT en la organización, en cualquier grafía).
 
 #### `GET /api/clients`
 
