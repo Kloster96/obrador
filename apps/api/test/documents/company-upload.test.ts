@@ -49,7 +49,7 @@ describe('POST /api/company-documents', () => {
       hasFile: true,
       mimeType: 'application/pdf',
       status: 'APPROVED',
-      expiryDate: '2027-12-01',
+      expiryDate: '2027-11-30', // 365 days, the issue day included
       uploadedById: s.hse.id,
     });
     const row = await db.companyDocument.findFirstOrThrow();

@@ -10,7 +10,9 @@ export type DocumentStatus = 'PENDING_REVIEW' | 'APPROVED' | 'EXPIRED';
  * Dates of an upload, all `YYYY-MM-DD`. `today` is the date in the ORGANIZATION's time zone.
  * - The issue date cannot be in the future.
  * - An explicit expiry must not be before the issue date.
- * - Without an expiry: issue date + the type's default validity, and a type without one asks for it.
+ * - Without an expiry: the type's default validity counts the issue day as day 1, so N days end on
+ *   issue + N - 1 (valid THROUGH the expiry date: exactly N calendar days). A type without a default
+ *   validity asks for the expiry.
  */
 export function resolveDates(
   input: { issueDate: string; expiryDate?: string | undefined; today: string },
@@ -41,7 +43,7 @@ export function resolveDates(
       'Este tipo de documento no tiene vigencia fija: cargá la fecha de vencimiento.',
     );
   }
-  return { issueDate, expiryDate: addDays(issueDate, defaultValidityDays) };
+  return { issueDate, expiryDate: addDays(issueDate, defaultValidityDays - 1) };
 }
 
 /**

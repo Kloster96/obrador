@@ -29,9 +29,21 @@ describe('resolveDates', () => {
     ).toBe('2026-12-01');
   });
 
-  it('computes the expiry from the type default validity when it is absent', () => {
-    expect(resolveDates({ issueDate: '2026-12-01', today }, 365).expiryDate).toBe('2027-12-01');
-    expect(resolveDates({ issueDate: '2026-12-01', today }, 30).expiryDate).toBe('2026-12-31');
+  it('computes the expiry from the type default validity when it is absent: exactly N days', () => {
+    // Valid THROUGH the expiry date, so N days of validity end on issue + N - 1.
+    expect(resolveDates({ issueDate: '2026-12-01', today }, 365).expiryDate).toBe('2027-11-30');
+    expect(resolveDates({ issueDate: '2026-12-01', today }, 30).expiryDate).toBe('2026-12-30');
+  });
+
+  it('gives a 1-day validity only the issue day itself', () => {
+    expect(resolveDates({ issueDate: '2026-12-10', today }, 1).expiryDate).toBe('2026-12-10');
+    expect(resolveDates({ issueDate: '2026-12-09', today }, 2).expiryDate).toBe('2026-12-10');
+  });
+
+  it('counts calendar days across a leap year (365 days from Jan 1, 2028 end on Dec 30)', () => {
+    expect(resolveDates({ issueDate: '2028-01-01', today: '2028-01-01' }, 365).expiryDate).toBe(
+      '2028-12-30',
+    );
   });
 
   it('prefers an explicit expiry over the default validity', () => {
@@ -60,7 +72,7 @@ describe('resolveDates', () => {
     );
     expect(err.status).toBe(422);
     expect(err.code).toBe('ISSUE_DATE_IN_FUTURE');
-    expect(resolveDates({ issueDate: '2026-12-10', today }, 10).expiryDate).toBe('2026-12-20');
+    expect(resolveDates({ issueDate: '2026-12-10', today }, 10).expiryDate).toBe('2026-12-19');
   });
 });
 

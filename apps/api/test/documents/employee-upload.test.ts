@@ -32,7 +32,7 @@ describe('POST /api/employees/:id/documents', () => {
       mimeType: 'image/png',
       sizeBytes: PNG_BYTES.length,
       issueDate: '2026-12-01',
-      expiryDate: '2027-12-01',
+      expiryDate: '2027-11-30', // 365 days, the issue day included
       medicalResult: null,
       status: 'PENDING_REVIEW',
       uploadedById: s.admin.id,
@@ -234,7 +234,7 @@ describe('POST /api/employees/:id/documents', () => {
         sizeBytes: null,
         sha256: null,
         medicalResult: 'UNFIT',
-        expiryDate: '2027-12-01',
+        expiryDate: '2027-11-30', // 365 days, the issue day included
       });
       expect(s.storage.objects.size).toBe(0);
       const row = await db.employeeDocument.findFirstOrThrow();
@@ -313,7 +313,8 @@ describe('POST /api/employees/:id/documents', () => {
     it('computes the expiry from the default validity, and an explicit one wins', async () => {
       const s = await setupDocuments();
       const computed = await send(s, { issueDate: '2026-12-01' });
-      expect(computed.body.document.expiryDate).toBe('2027-12-01');
+      // 365 days of validity, the issue day included.
+      expect(computed.body.document.expiryDate).toBe('2027-11-30');
       const explicit = await send(s, { issueDate: '2026-12-01', expiryDate: '2026-12-31' });
       expect(explicit.body.document.expiryDate).toBe('2026-12-31');
     });
