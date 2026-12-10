@@ -121,6 +121,13 @@ describe('route enumeration', () => {
     expect(stale).toEqual([]);
   });
 
+  it('knows the eligibility routes (read-only, guarded like the rest)', () => {
+    const found = routes.map((r) => `${r.method} ${r.path}`);
+    expect(found).toEqual(
+      expect.arrayContaining(['GET /api/employees/:id/eligibility', 'GET /api/eligibility/matrix']),
+    );
+  });
+
   it('knows the account, session and user routes', () => {
     const found = routes.map((r) => `${r.method} ${r.path}`);
     expect(found).toEqual(

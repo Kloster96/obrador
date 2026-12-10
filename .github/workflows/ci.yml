@@ -64,6 +64,11 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
+      # Schema drift: `npm test` has just applied every committed migration to the (empty) CI
+      # database, so diffing that database against schema.prisma fails (exit 2) when someone edits
+      # the schema without writing a migration. Uses the existing Postgres service: no shadow
+      # database needed (`--from-migrations` would need one). CHECK constraints are invisible to it.
+      - run: npm run db:drift -w @obrador/api
       - run: npm run build
       - run: npm audit --audit-level=high
 

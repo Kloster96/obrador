@@ -1,3 +1,5 @@
+import { createServer } from 'node:http';
+import { connect, type AddressInfo } from 'node:net';
 import type { Express } from 'express';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
@@ -402,6 +404,65 @@ describe('request timeout', () => {
     const res = await request(buildApp({ requestTimeoutMs: 50 }).app).get('/still-too-slow');
     expect(res.status).toBe(503);
     expect(res.body.error.code).toBe('REQUEST_TIMEOUT');
+  });
+
+  it('answers 503 and drops the socket when the timer fires while the body is still arriving', async () => {
+    const { app } = buildApp({ requestTimeoutMs: 100 });
+    const server = createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    try {
+      const started = Date.now();
+      const { raw, closed } = await new Promise<{ raw: string; closed: boolean }>((resolve) => {
+        const socket = connect(port, '127.0.0.1');
+        let raw = '';
+        socket.on('data', (chunk) => (raw += chunk.toString()));
+        // Declares 1000 bytes, sends 5 and then goes quiet: a trickling body.
+        socket.write(
+          'POST /echo/x HTTP/1.1\r\nHost: t\r\nContent-Type: application/json\r\n' +
+            'Content-Length: 1000\r\n\r\n{"nam',
+        );
+        socket.on('close', () => resolve({ raw, closed: true }));
+        setTimeout(() => {
+          socket.destroy();
+          resolve({ raw, closed: false });
+        }, 3_000);
+      });
+      expect(raw).toMatch(/^HTTP\/1\.1 503/);
+      expect(raw.toLowerCase()).toContain('connection: close');
+      expect(raw).toContain('REQUEST_TIMEOUT');
+      expect(closed).toBe(true);
+      expect(Date.now() - started).toBeLessThan(2_500);
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
+  });
+
+  it('keeps the socket alive when the timer fires after the body was fully read', async () => {
+    const { app } = buildApp({ requestTimeoutMs: 50 });
+    const server = createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    try {
+      const raw = await new Promise<string>((resolve) => {
+        const socket = connect(port, '127.0.0.1');
+        let raw = '';
+        socket.on('data', (chunk) => {
+          raw += chunk.toString();
+          if (raw.includes('REQUEST_TIMEOUT')) {
+            socket.destroy();
+            resolve(raw);
+          }
+        });
+        socket.write('GET /slow HTTP/1.1\r\nHost: t\r\n\r\n');
+      });
+      expect(raw).toMatch(/^HTTP\/1\.1 503/);
+      expect(raw.toLowerCase()).not.toContain('connection: close');
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
   });
 
   it('sets the Node server limit to the longest route limit (uploads), headers stay short', () => {

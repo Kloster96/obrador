@@ -136,6 +136,8 @@ describe('permission matrix (role x action)', () => {
       'company-documents.review': [ROLES.ADMIN, ROLES.HSE],
       'documents.review-queue': [ROLES.ADMIN, ROLES.HSE],
       'documents.expiring': [ROLES.ADMIN, ROLES.HSE],
+      'eligibility.read': [ROLES.ADMIN, ROLES.HSE, ROLES.SUPERVISOR, ROLES.VIEWER],
+      'eligibility.matrix': [ROLES.ADMIN, ROLES.HSE, ROLES.SUPERVISOR, ROLES.VIEWER],
     } as const;
     const everyRole = [ROLES.ADMIN, ROLES.HSE, ROLES.SUPERVISOR, ROLES.VIEWER, ROLES.SERVICE];
     for (const [permission, allowed] of Object.entries(matrix)) {

@@ -183,6 +183,8 @@ interface PreparedUpload {
   expiryDate: Date;
   medicalResult: MedicalResult | null;
   status: DocumentStatus;
+  /** Set only for an auto-approved upload: the moment it was approved (= now). */
+  approvedAt: Date | null;
 }
 
 export function createDocumentService(deps: DocumentServiceDeps): DocumentService {
@@ -267,19 +269,24 @@ export function createDocumentService(deps: DocumentServiceDeps): DocumentServic
     const organization = await db.organization.findUniqueOrThrow({
       where: { id: actor.organizationId },
     });
-    const today = todayInTimeZone(organization.timezone, now());
+    const at = now();
+    const today = todayInTimeZone(organization.timezone, at);
     const dates = resolveDates(
       { issueDate: body.issueDate, expiryDate: body.expiryDate, today },
       type.defaultValidityDays,
     );
+    // Valid THROUGH its expiry date: only a date strictly before today is already expired.
+    const status = initialStatus(actor.role, type.requiresReview, dates.expiryDate < today);
     return {
       type,
       file,
       issueDate: toDbDate(dates.issueDate),
       expiryDate: toDbDate(dates.expiryDate),
       medicalResult: type.isMedical ? (body.medicalResult ?? null) : null,
-      // Valid THROUGH its expiry date: only a date strictly before today is already expired.
-      status: initialStatus(actor.role, type.requiresReview, dates.expiryDate < today),
+      status,
+      // Auto-approved (no review needed): approved by the upload itself. The database CHECK
+      // refuses APPROVED without this.
+      approvedAt: status === 'APPROVED' ? at : null,
     };
   }
 
@@ -462,6 +469,7 @@ export function createDocumentService(deps: DocumentServiceDeps): DocumentServic
               expiryDate: prepared.expiryDate,
               medicalResult: prepared.medicalResult,
               status: prepared.status,
+              approvedAt: prepared.approvedAt,
               uploadedById: actor.id,
               idempotencyKey: idempotencyKey ?? null,
             },
@@ -540,6 +548,7 @@ export function createDocumentService(deps: DocumentServiceDeps): DocumentServic
               issueDate: prepared.issueDate,
               expiryDate: prepared.expiryDate,
               status: prepared.status,
+              approvedAt: prepared.approvedAt,
               uploadedById: actor.id,
               idempotencyKey: idempotencyKey ?? null,
             },

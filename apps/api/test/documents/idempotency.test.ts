@@ -5,7 +5,7 @@ import { createFakeStorage } from '../../src/storage/fake-storage.js';
 import { createTestUser } from '../support/auth-helpers.js';
 import { signIn } from '../support/api.js';
 import { PDF_BYTES } from '../support/files.js';
-import { setupDocuments, type DocumentsSetup } from '../support/documents.js';
+import { NOW, setupDocuments, type DocumentsSetup } from '../support/documents.js';
 import { createTestDocumentType, createTestEmployee } from '../support/factories.js';
 import { disconnectTestPrisma, getTestPrisma, resetDatabase } from '../support/test-db.js';
 
@@ -72,7 +72,7 @@ describe('Idempotency-Key on uploads', () => {
     const first = await send(s, employeeUpload(s, key));
     await db.employeeDocument.update({
       where: { id: first.body.document.id },
-      data: { status: 'APPROVED', reviewedById: s.hse.id },
+      data: { status: 'APPROVED', reviewedById: s.hse.id, approvedAt: NOW },
     });
     const retry = await send(s, employeeUpload(s, key));
     expect(retry.status).toBe(201);

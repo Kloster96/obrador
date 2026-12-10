@@ -59,6 +59,10 @@ export const PERMISSIONS = {
   // Work queues of the reviewers: what waits for review, and what is about to expire (or did).
   'documents.review-queue': [ADMIN, HSE],
   'documents.expiring': [ADMIN, HSE],
+  // Eligibility (habilitación) of an employee for a client, and the employees x clients matrix.
+  // SUPERVISOR only reaches their own crew (object-level rule in the service). Read-only, not audited.
+  'eligibility.read': EVERY_HUMAN_ROLE,
+  'eligibility.matrix': EVERY_HUMAN_ROLE,
 } as const satisfies Record<string, readonly Role[]>;
 
 export type Permission = keyof typeof PERMISSIONS;

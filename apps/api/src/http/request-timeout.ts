@@ -1,4 +1,4 @@
-import type { RequestHandler, Response } from 'express';
+import type { Request, RequestHandler, Response } from 'express';
 import { AppError } from './errors.js';
 
 /**
@@ -14,11 +14,24 @@ const HEADERS_TIMEOUT_MS = 15_000;
 const rearm = new WeakMap<Response, (totalMs: number) => void>();
 
 /**
+ * If the request body is still arriving, Node would keep reading it (and holding the socket) up to
+ * `server.requestTimeout`. Answer with `Connection: close` and destroy the request once the
+ * response is flushed. Best effort: the client may see a reset instead of the 503 if it is still
+ * sending, which is fine for a client that trickles its body. A fully received body is untouched
+ * (the socket stays reusable).
+ */
+export function dropSlowBodyAfterResponse(req: Request, res: Response): void {
+  if (req.complete || res.headersSent) return;
+  res.setHeader('Connection', 'close');
+  res.once('finish', () => req.destroy());
+}
+
+/**
  * Fails requests that take longer than `ms` with 503 REQUEST_TIMEOUT (if nothing was sent yet).
  * A route can ask for a different limit with `extendRequestTimeout` (uploads do).
  */
 export function requestTimeout(ms: number): RequestHandler {
-  return (_req, res, next) => {
+  return (req, res, next) => {
     const startedAt = Date.now();
     let timer: NodeJS.Timeout | undefined;
     const arm = (totalMs: number) => {
@@ -26,6 +39,7 @@ export function requestTimeout(ms: number): RequestHandler {
       timer = setTimeout(
         () => {
           if (!res.headersSent) {
+            dropSlowBodyAfterResponse(req, res);
             next(
               new AppError(503, 'REQUEST_TIMEOUT', 'La petición tardó demasiado. Probá de nuevo.'),
             );
@@ -57,9 +71,9 @@ export const uploadRequestTimeout = extendRequestTimeout(UPLOAD_REQUEST_TIMEOUT_
 /**
  * Node's own limits, a second line of defense under the app timer. `server.requestTimeout` is per
  * SERVER, not per route, so it is the longest route limit (the uploads'); the short app-level
- * timer keeps answering 503 on every other route at REQUEST_TIMEOUT_MS. Trade-off: a client that
- * trickles a body to a non-upload route keeps its socket open up to the upload limit (the JSON body
- * is capped at 1 MB and that request already got its 503).
+ * timer keeps answering 503 on every other route at REQUEST_TIMEOUT_MS, and when it fires while the
+ * body is still arriving it also closes the connection (see `dropSlowBodyAfterResponse`), so a
+ * trickling body does not hold the socket up to the upload limit.
  */
 export function nodeServerTimeouts(requestTimeoutMs: number): {
   requestTimeout: number;

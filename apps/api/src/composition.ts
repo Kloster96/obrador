@@ -16,6 +16,8 @@ import { createQueueRouter } from './documents/queue-routes.js';
 import { createQueueService } from './documents/queue-service.js';
 import { createReviewRouter } from './documents/review-routes.js';
 import { createReviewService } from './documents/review-service.js';
+import { createEligibilityService } from './eligibility/eligibility-service.js';
+import { createEligibilityRouter } from './eligibility/routes.js';
 import { createUploadSlots, type UploadSlots } from './files/upload-gate.js';
 import type { ObjectStorage } from './storage/object-storage.js';
 import { createEmployeeService } from './employees/employee-service.js';
@@ -124,6 +126,7 @@ export function createApiModule({
   const documents = createDocumentService({ audit, logger, storage, now });
   const review = createReviewService({ audit, logger, now });
   const queues = createQueueService({ now });
+  const eligibility = createEligibilityService({ now });
 
   return {
     requireAuth,
@@ -140,6 +143,7 @@ export function createApiModule({
       app.use(createDocumentsRouter({ documents, requireAuth, config, uploadSlots }));
       app.use(createReviewRouter({ review, requireAuth }));
       app.use(createQueueRouter({ queues, requireAuth }));
+      app.use(createEligibilityRouter({ eligibility, requireAuth }));
     },
   };
 }

@@ -89,11 +89,21 @@ interface SeedOptions {
   expiryDate?: string;
   uploadedById?: string;
   createdAt?: Date;
+  /** Defaults to a past instant for APPROVED rows (the DB CHECK requires one); null forces none. */
+  approvedAt?: Date | null;
   organizationId?: string;
   documentTypeId?: string;
 }
 
 const dbDate = (value: string) => new Date(`${value}T00:00:00.000Z`);
+
+/** The DB CHECK demands approvedAt on APPROVED rows: seed one unless the test chose its own. */
+const approvedAtOf = (options: SeedOptions): Date | null =>
+  options.approvedAt !== undefined
+    ? options.approvedAt
+    : (options.status ?? 'PENDING_REVIEW') === 'APPROVED'
+      ? new Date('2026-12-01T12:00:00Z')
+      : null;
 
 /** An employee document written straight to the database (any status, any date). No file. */
 export function seedEmployeeDocument(
@@ -110,6 +120,7 @@ export function seedEmployeeDocument(
       status: options.status ?? 'PENDING_REVIEW',
       uploadedById: options.uploadedById ?? s.admin.id,
       medicalResult: options.medicalResult ?? null,
+      approvedAt: approvedAtOf(options),
       ...(options.createdAt ? { createdAt: options.createdAt } : {}),
     },
   });
@@ -128,6 +139,7 @@ export function seedCompanyDocument(
       expiryDate: dbDate(options.expiryDate ?? '2027-12-01'),
       status: options.status ?? 'PENDING_REVIEW',
       uploadedById: options.uploadedById ?? s.admin.id,
+      approvedAt: approvedAtOf(options),
       ...(options.createdAt ? { createdAt: options.createdAt } : {}),
     },
   });

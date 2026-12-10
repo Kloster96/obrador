@@ -129,7 +129,7 @@ describe.each(['employee', 'company'] as const)('review of %s documents', (kind)
       rejectionReason: null,
     });
     const row = await rowOf(kind, doc.id);
-    expect(row).toMatchObject({ status: 'APPROVED', reviewedById: s.hse.id });
+    expect(row).toMatchObject({ status: 'APPROVED', reviewedById: s.hse.id, approvedAt: NOW });
     const log = await db.auditLog.findFirstOrThrow({
       where: { action: `${upper}_DOCUMENT_APPROVED` },
     });

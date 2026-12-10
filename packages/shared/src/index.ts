@@ -12,3 +12,4 @@ export * from './employees.js';
 export * from './document-types.js';
 export * from './client-requirements.js';
 export * from './documents.js';
+export * from './eligibility.js';
