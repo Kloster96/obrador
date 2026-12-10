@@ -9,6 +9,7 @@ import {
   type ReviewQueueResponse,
 } from '@obrador/shared';
 import { addDays, todayInTimeZone } from '../time/today-in-time-zone.js';
+import { bestCurrentDocuments } from './current-documents.js';
 import type { DocumentContext } from './document-service.js';
 
 /**
@@ -83,6 +84,55 @@ export function createQueueService({ now }: QueueServiceDeps): QueueService {
             db.companyDocument.count({ where }),
           ]);
     return { rows: rows as QueueRow[], total };
+  }
+
+  /**
+   * Prisma `where` that drops the superseded documents of one kind (see current-documents.ts).
+   * Pagination stays exact because the filter runs in the database, inside the same `where` as
+   * `findMany` and `count`: first the currently valid documents are read (scalars only), the best
+   * one per employee and type is picked in memory, and each group becomes one condition
+   * `NOT (same employee, same type, expiry before the best one)`. No raw SQL, no relation.
+   * Size: one condition per employee and type with a valid document (three bind parameters each),
+   * far below PostgreSQL's limit for the expected scale (hundreds of employees, tens of types).
+   */
+  async function notSuperseded(
+    { db }: DocumentContext,
+    kind: DocumentKind,
+    today: string,
+  ): Promise<Record<string, unknown> | null> {
+    const validWhere = { status: 'APPROVED' as const, expiryDate: { gte: toDbDate(today) } };
+    const valid =
+      kind === 'EMPLOYEE'
+        ? await db.employeeDocument.findMany({
+            where: validWhere,
+            select: {
+              id: true,
+              employeeId: true,
+              documentTypeId: true,
+              status: true,
+              expiryDate: true,
+            },
+          })
+        : (
+            await db.companyDocument.findMany({
+              where: validWhere,
+              select: { id: true, documentTypeId: true, status: true, expiryDate: true },
+            })
+          ).map((row) => ({ ...row, employeeId: null }));
+    const best = bestCurrentDocuments(
+      valid.map((row) => ({ ...row, expiryDate: isoDate(row.expiryDate) })),
+      today,
+    );
+    if (best.size === 0) return null;
+    return {
+      NOT: {
+        OR: [...best.values()].map((doc) => ({
+          ...(kind === 'EMPLOYEE' ? { employeeId: doc.employeeId } : {}),
+          documentTypeId: doc.documentTypeId,
+          expiryDate: { lt: toDbDate(doc.expiryDate) },
+        })),
+      },
+    };
   }
 
   async function toItems(
@@ -167,9 +217,13 @@ export function createQueueService({ now }: QueueServiceDeps): QueueService {
         status: 'APPROVED',
         expiryDate: { lte: toDbDate(addDays(today, query.days)) },
       };
-      const where = query.includeExpired
+      const inWindow = query.includeExpired
         ? { OR: [aboutToExpire, { status: 'EXPIRED' }] }
         : aboutToExpire;
+      const exclusion = query.includeSuperseded
+        ? null
+        : await notSuperseded(ctx, query.kind, today);
+      const where = exclusion ? { AND: [inWindow, exclusion] } : inWindow;
       const { rows, total } = await pageOf(ctx, query.kind, {
         where,
         orderBy: [{ expiryDate: 'asc' }, { id: 'asc' }],

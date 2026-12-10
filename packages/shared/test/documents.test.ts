@@ -131,6 +131,7 @@ describe('expiringDocumentsQuerySchema', () => {
       kind: 'COMPANY',
       days: 30,
       includeExpired: true,
+      includeSuperseded: false,
       page: 1,
       limit: 20,
     });
@@ -150,5 +151,13 @@ describe('expiringDocumentsQuerySchema', () => {
         false,
       );
     }
+  });
+
+  it('accepts includeSuperseded=true|false and nothing else', () => {
+    const parse = (includeSuperseded: string) =>
+      expiringDocumentsQuerySchema.safeParse({ kind: 'EMPLOYEE', includeSuperseded });
+    expect(parse('true').data?.includeSuperseded).toBe(true);
+    expect(parse('false').data?.includeSuperseded).toBe(false);
+    expect(parse('yes').success).toBe(false);
   });
 });

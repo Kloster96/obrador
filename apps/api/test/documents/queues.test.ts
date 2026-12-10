@@ -160,6 +160,8 @@ describe('GET /api/documents/pending-review', () => {
 
 describe('GET /api/documents/expiring', () => {
   const url = (kind: string, extra = '') => `/api/documents/expiring?kind=${kind}${extra}`;
+  /** Window-only tests seed several documents of one employee and type: keep them all. */
+  const windowUrl = (kind: string, extra = '') => url(kind, `&includeSuperseded=true${extra}`);
 
   // Today in Buenos Aires is 2026-12-09.
   it('lists APPROVED documents expiring within N days (inclusive), soonest first, with the days left', async () => {
@@ -172,7 +174,7 @@ describe('GET /api/documents/expiring', () => {
     await seedEmployeeDocument(s, { status: 'REJECTED', expiryDate: '2026-12-15' });
     await seedCompanyDocument(s, { status: 'APPROVED', expiryDate: '2026-12-15' });
 
-    const res = await get(s, s.hse, url('EMPLOYEE', '&includeExpired=false'));
+    const res = await get(s, s.hse, windowUrl('EMPLOYEE', '&includeExpired=false'));
 
     expect(res.status).toBe(200);
     expect(ids(res)).toEqual([today.id, inTen.id, edge.id]);
@@ -191,17 +193,17 @@ describe('GET /api/documents/expiring', () => {
     const week = await seedEmployeeDocument(s, { status: 'APPROVED', expiryDate: '2026-12-16' });
     const far = await seedEmployeeDocument(s, { status: 'APPROVED', expiryDate: '2027-12-09' });
     const flag = '&includeExpired=false';
-    expect(ids(await get(s, s.admin, url('EMPLOYEE', `&days=0${flag}`)))).toEqual([today.id]);
-    expect(ids(await get(s, s.admin, url('EMPLOYEE', `&days=7${flag}`)))).toEqual([
+    expect(ids(await get(s, s.admin, windowUrl('EMPLOYEE', `&days=0${flag}`)))).toEqual([today.id]);
+    expect(ids(await get(s, s.admin, windowUrl('EMPLOYEE', `&days=7${flag}`)))).toEqual([
       today.id,
       week.id,
     ]);
-    expect(ids(await get(s, s.admin, url('EMPLOYEE', `&days=365${flag}`)))).toEqual([
+    expect(ids(await get(s, s.admin, windowUrl('EMPLOYEE', `&days=365${flag}`)))).toEqual([
       today.id,
       week.id,
       far.id,
     ]);
-    expect(ids(await get(s, s.admin, url('EMPLOYEE', flag)))).toEqual([today.id, week.id]);
+    expect(ids(await get(s, s.admin, windowUrl('EMPLOYEE', flag)))).toEqual([today.id, week.id]);
   });
 
   it('includes the already EXPIRED documents by default and drops them with includeExpired=false', async () => {
@@ -212,13 +214,122 @@ describe('GET /api/documents/expiring', () => {
     const soon = await seedEmployeeDocument(s, { status: 'APPROVED', expiryDate: '2026-12-12' });
     await seedEmployeeDocument(s, { status: 'REJECTED', expiryDate: '2026-11-01' });
 
-    const all = await get(s, s.admin, url('EMPLOYEE'));
+    const all = await get(s, s.admin, windowUrl('EMPLOYEE'));
     expect(ids(all)).toEqual([expired.id, stale.id, soon.id]);
     expect(all.body.data.map((d: { daysToExpiry: number }) => d.daysToExpiry)).toEqual([
       -38, -1, 3,
     ]);
-    const without = await get(s, s.admin, url('EMPLOYEE', '&includeExpired=false'));
+    const without = await get(s, s.admin, windowUrl('EMPLOYEE', '&includeExpired=false'));
     expect(ids(without)).toEqual([stale.id, soon.id]);
+  });
+
+  describe('superseded documents (replaced by a valid one that lasts longer)', () => {
+    it('leaves them out by default and shows them with includeSuperseded=true', async () => {
+      const s = await setupDocuments();
+      // ART of `mine`: an old EXPIRED one and an APPROVED one about to expire, both replaced by a
+      // valid ART that lasts longer (outside the 30-day window itself).
+      const oldArt = await seedEmployeeDocument(s, { status: 'EXPIRED', expiryDate: '2026-11-01' });
+      const soonArt = await seedEmployeeDocument(s, {
+        status: 'APPROVED',
+        expiryDate: '2026-12-15',
+      });
+      await seedEmployeeDocument(s, { status: 'APPROVED', expiryDate: '2027-11-30' });
+      // Same type, another employee: not replaced by `mine`'s ART.
+      const hersArt = await seedEmployeeDocument(s, {
+        status: 'EXPIRED',
+        expiryDate: '2026-11-02',
+        employeeId: s.hers.id,
+      });
+      // A newer document that is NOT valid (pending, rejected) replaces nothing.
+      const oldCourse = await seedEmployeeDocument(s, {
+        status: 'EXPIRED',
+        expiryDate: '2026-11-03',
+        documentTypeId: s.types.course.id,
+      });
+      for (const status of ['PENDING_REVIEW', 'REJECTED'] as const) {
+        await seedEmployeeDocument(s, {
+          status,
+          expiryDate: '2027-11-30',
+          documentTypeId: s.types.course.id,
+        });
+      }
+
+      const current = await get(s, s.admin, url('EMPLOYEE'));
+      expect(ids(current)).toEqual([hersArt.id, oldCourse.id]);
+      expect(current.body.meta.total).toBe(2);
+
+      const all = await get(s, s.admin, url('EMPLOYEE', '&includeSuperseded=true'));
+      expect(ids(all)).toEqual([oldArt.id, hersArt.id, oldCourse.id, soonArt.id]);
+    });
+
+    it('keeps the replacing document when it is inside the window itself', async () => {
+      const s = await setupDocuments();
+      await seedEmployeeDocument(s, { status: 'APPROVED', expiryDate: '2026-12-12' });
+      const newer = await seedEmployeeDocument(s, { status: 'APPROVED', expiryDate: '2026-12-30' });
+      expect(ids(await get(s, s.admin, url('EMPLOYEE', '&includeExpired=false')))).toEqual([
+        newer.id,
+      ]);
+    });
+
+    it('does not count a valid document that expires sooner, or an expired one, as a replacement', async () => {
+      const s = await setupDocuments();
+      const later = await seedEmployeeDocument(s, { status: 'APPROVED', expiryDate: '2026-12-30' });
+      const sooner = await seedEmployeeDocument(s, {
+        status: 'APPROVED',
+        expiryDate: '2026-12-12',
+      });
+      // Swept-late: APPROVED but already past its date, so it is not valid and replaces nothing.
+      const stale = await seedEmployeeDocument(s, {
+        status: 'APPROVED',
+        expiryDate: '2026-12-08',
+        documentTypeId: s.types.course.id,
+      });
+      const expiredCourse = await seedEmployeeDocument(s, {
+        status: 'EXPIRED',
+        expiryDate: '2026-11-01',
+        documentTypeId: s.types.course.id,
+      });
+      const res = await get(s, s.admin, url('EMPLOYEE'));
+      // `sooner` is replaced by `later`; nothing replaces the course documents.
+      expect(ids(res)).toEqual([expiredCourse.id, stale.id, later.id]);
+      expect(ids(res)).not.toContain(sooner.id);
+    });
+
+    it('paginates over what is left after the filter (total and pages are exact)', async () => {
+      const s = await setupDocuments();
+      const kept: string[] = [];
+      for (const [i, day] of ['01', '02', '03'].entries()) {
+        const employee = i === 0 ? s.mine : await createTestEmployee(db, s.org);
+        kept.push(
+          (
+            await seedEmployeeDocument(s, {
+              status: 'EXPIRED',
+              expiryDate: `2026-11-${day}`,
+              employeeId: employee.id,
+            })
+          ).id,
+        );
+      }
+      // Two replaced ones in between, for `mine` (replaced by a valid ART).
+      await seedEmployeeDocument(s, { status: 'EXPIRED', expiryDate: '2026-11-01' });
+      await seedEmployeeDocument(s, { status: 'EXPIRED', expiryDate: '2026-11-02' });
+      await seedEmployeeDocument(s, { status: 'APPROVED', expiryDate: '2027-11-30' });
+      // `kept[0]` is mine's 2026-11-01 ART, also replaced: only the other two employees remain.
+      const page1 = await get(s, s.admin, url('EMPLOYEE', '&limit=1'));
+      expect(page1.body.meta).toMatchObject({ total: 2, totalPages: 2 });
+      expect(ids(page1)).toEqual([kept[1]]);
+      expect(ids(await get(s, s.admin, url('EMPLOYEE', '&limit=1&page=2')))).toEqual([kept[2]]);
+    });
+
+    it('groups company documents by type', async () => {
+      const s = await setupDocuments();
+      await seedCompanyDocument(s, { status: 'EXPIRED', expiryDate: '2026-11-01' });
+      await seedCompanyDocument(s, { status: 'APPROVED', expiryDate: '2027-11-30' });
+      const res = await get(s, s.admin, url('COMPANY'));
+      expect(res.body.meta.total).toBe(0);
+      const all = await get(s, s.admin, url('COMPANY', '&includeSuperseded=true'));
+      expect(all.body.meta.total).toBe(1);
+    });
   });
 
   it('computes "today" in the time zone of the organization', async () => {
@@ -239,11 +350,11 @@ describe('GET /api/documents/expiring', () => {
     const a = await seedCompanyDocument(s, { status: 'APPROVED', expiryDate: '2026-12-20' });
     const b = await seedCompanyDocument(s, { status: 'APPROVED', expiryDate: '2026-12-10' });
     await seedEmployeeDocument(s, { status: 'APPROVED', expiryDate: '2026-12-10' });
-    const first = await get(s, s.admin, url('COMPANY', '&limit=1'));
+    const first = await get(s, s.admin, windowUrl('COMPANY', '&limit=1'));
     expect(ids(first)).toEqual([b.id]);
     expect(first.body.data[0]).toMatchObject({ kind: 'COMPANY', employeeId: null });
     expect(first.body.meta).toMatchObject({ total: 2, totalPages: 2 });
-    expect(ids(await get(s, s.admin, url('COMPANY', '&limit=1&page=2')))).toEqual([a.id]);
+    expect(ids(await get(s, s.admin, windowUrl('COMPANY', '&limit=1&page=2')))).toEqual([a.id]);
   });
 
   it('requires ADMIN or HSE, a session and a valid strict query', async () => {
@@ -258,6 +369,7 @@ describe('GET /api/documents/expiring', () => {
       url('EMPLOYEE', '&days=-1'),
       url('EMPLOYEE', '&days=abc'),
       url('EMPLOYEE', '&includeExpired=maybe'),
+      url('EMPLOYEE', '&includeSuperseded=maybe'),
       url('EMPLOYEE', '&foo=1'),
     ]) {
       const res = await get(s, s.admin, bad);

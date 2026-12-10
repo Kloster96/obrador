@@ -63,12 +63,17 @@ export const pendingReviewQuerySchema = paginationQuerySchema
   .extend({ kind: z.enum(DOCUMENT_KINDS) })
   .strict();
 
-/** Documents about to expire (APPROVED, within `days`) and, by default, the already EXPIRED ones. */
+/**
+ * Documents about to expire (APPROVED, within `days`) and, by default, the already EXPIRED ones.
+ * By default it leaves out the superseded ones: those already replaced by a valid (APPROVED, not
+ * expired) document of the same employee and type (company: same type) that lasts longer.
+ */
 export const expiringDocumentsQuerySchema = paginationQuerySchema
   .extend({
     kind: z.enum(DOCUMENT_KINDS),
     days: z.coerce.number().int().min(0).max(365).default(30),
     includeExpired: booleanQuery.default(true),
+    includeSuperseded: booleanQuery.default(false),
   })
   .strict();
 
