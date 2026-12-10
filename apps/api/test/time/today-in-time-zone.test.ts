@@ -70,9 +70,30 @@ describe('endOfDayInTimeZone', () => {
     );
   });
 
+  it('handles zones where daylight saving starts at local midnight (00:00 does not exist)', () => {
+    // Santiago: Sep 6 2026 00:00 (-04) jumps to 01:00 (-03), so the 6th starts at 04:00Z.
+    expect(endOfDayInTimeZone('2026-09-05', 'America/Santiago').toISOString()).toBe(
+      '2026-09-06T03:59:59.999Z',
+    );
+    // Havana: Mar 8 2026 00:00 (-05) jumps to 01:00 (-04), so the 8th starts at 05:00Z.
+    expect(endOfDayInTimeZone('2026-03-07', 'America/Havana').toISOString()).toBe(
+      '2026-03-08T04:59:59.999Z',
+    );
+  });
+
   it('round-trips: the instant is on the date, one millisecond later is the next day', () => {
-    for (const zone of [BA, 'Asia/Tokyo', 'Europe/Madrid', 'UTC', 'Asia/Kolkata']) {
-      for (const date of ['2026-01-01', '2026-02-28', '2026-12-31']) {
+    const cases: Array<[string, string[]]> = [
+      ...[BA, 'Asia/Tokyo', 'Europe/Madrid', 'UTC', 'Asia/Kolkata'].map(
+        (zone): [string, string[]] => [zone, ['2026-01-01', '2026-02-28', '2026-12-31']],
+      ),
+      ['Europe/Madrid', ['2026-03-28', '2026-03-29', '2026-10-24', '2026-10-25']],
+      ['America/Santiago', ['2026-09-05', '2026-09-06', '2026-04-04', '2026-04-05']],
+      ['America/Havana', ['2026-03-07', '2026-03-08', '2026-10-31', '2026-11-01']],
+      // East of Greenwich, daylight saving also starts at local midnight (last Friday of April).
+      ['Africa/Cairo', ['2026-04-23', '2026-04-24']],
+    ];
+    for (const [zone, dates] of cases) {
+      for (const date of dates) {
         const end = endOfDayInTimeZone(date, zone);
         expect(todayInTimeZone(zone, end), `${zone} ${date}`).toBe(date);
         expect(todayInTimeZone(zone, new Date(end.getTime() + 1)), `${zone} ${date}`).toBe(

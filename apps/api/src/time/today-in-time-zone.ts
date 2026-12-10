@@ -53,14 +53,20 @@ function zoneOffsetMs(timeZone: string, at: Date): number {
   return localAsUtc - Math.floor(at.getTime() / 1000) * 1000;
 }
 
-/** The instant of 00:00:00.000 local time of `date` in the zone. */
+/**
+ * The first instant whose local date is `date` in the zone: 00:00:00.000 local, or the moment the
+ * clocks jump forward when daylight saving starts at midnight and 00:00 does not exist.
+ */
 function startOfDayInTimeZone(date: string, timeZone: string): Date {
   const utcMidnight = Date.parse(`${date}T00:00:00.000Z`);
   // The offset depends on the instant, so refine twice: the guess may sit on the other side of a
   // daylight-saving change.
-  let instant = utcMidnight - zoneOffsetMs(timeZone, new Date(utcMidnight));
-  instant = utcMidnight - zoneOffsetMs(timeZone, new Date(instant));
-  return new Date(instant);
+  const first = utcMidnight - zoneOffsetMs(timeZone, new Date(utcMidnight));
+  const second = utcMidnight - zoneOffsetMs(timeZone, new Date(first));
+  // When the two disagree, local midnight falls in the gap of a clock jump: the earlier candidate
+  // is still the previous day (23:00 local), the later one is the jump itself, where the day
+  // starts (America/Santiago in September, America/Havana in March, Africa/Cairo in April).
+  return new Date(Math.max(first, second));
 }
 
 /**
