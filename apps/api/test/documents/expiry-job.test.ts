@@ -1,6 +1,7 @@
 import type { Logger } from 'pino';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAuditService, type AuditService } from '../../src/audit/audit-service.js';
+import { scopedPrisma } from '../../src/db/scoped-prisma.js';
 import { createExpiryJob } from '../../src/documents/expiry-job.js';
 import { createTestUser } from '../support/auth-helpers.js';
 import { createTestDocumentType, createTestEmployee } from '../support/factories.js';
@@ -14,10 +15,16 @@ afterAll(disconnectTestPrisma);
 
 const HOUR = 60 * 60 * 1000;
 
+/** What server.ts injects: the job itself never holds the unscoped client. */
+const realDeps = {
+  listOrganizations: () => db.organization.findMany({ select: { id: true, timezone: true } }),
+  scopeFor: (organizationId: string) => scopedPrisma(db, organizationId),
+};
+
 function build(overrides: { audit?: AuditService } = {}) {
   const logger = { error: vi.fn(), warn: vi.fn(), info: vi.fn() };
   const job = createExpiryJob({
-    prisma: db,
+    ...realDeps,
     audit: overrides.audit ?? createAuditService(db),
     logger: logger as unknown as Logger,
   });
@@ -208,6 +215,32 @@ describe('markExpiredDocuments: a document is valid THROUGH its expiry date', ()
   });
 });
 
+describe('injected organization access', () => {
+  it('works only through the injected functions: visits each listed organization with its own scoped client', async () => {
+    const s = await setupDocuments();
+    const doc = await seedEmployeeDocument(s, { status: 'APPROVED', expiryDate: '2026-12-01' });
+    const scoped: string[] = [];
+    const logger = { error: vi.fn(), warn: vi.fn(), info: vi.fn() };
+    const job = createExpiryJob({
+      listOrganizations: async () => [
+        { id: s.admin.organizationId, timezone: 'America/Argentina/Buenos_Aires' },
+      ],
+      scopeFor: (organizationId) => {
+        scoped.push(organizationId);
+        return scopedPrisma(db, organizationId);
+      },
+      audit: createAuditService(db),
+      logger: logger as unknown as Logger,
+    });
+
+    const result = await job.markExpiredDocuments(new Date('2026-12-10T12:00:00Z'));
+
+    expect(result).toMatchObject({ organizations: 1, expiredEmployeeDocuments: 1 });
+    expect(scoped).toEqual([s.admin.organizationId]);
+    expect(await statusOf(doc.id)).toBe('EXPIRED');
+  });
+});
+
 describe('runIfDue: at most once an hour, never twice in parallel', () => {
   it('runs on the first call, skips within the hour and runs again after it', async () => {
     const s = await setupDocuments();
@@ -215,7 +248,7 @@ describe('runIfDue: at most once an hour, never twice in parallel', () => {
     let clock = new Date('2026-12-10T12:00:00Z');
     const logger = { error: vi.fn(), warn: vi.fn(), info: vi.fn() };
     const job = createExpiryJob({
-      prisma: db,
+      ...realDeps,
       audit: createAuditService(db),
       logger: logger as unknown as Logger,
       now: () => clock,
@@ -236,13 +269,10 @@ describe('runIfDue: at most once an hour, never twice in parallel', () => {
 
   it('never rejects: a failing run is reported and retried next hour', async () => {
     const logger = { error: vi.fn(), warn: vi.fn(), info: vi.fn() };
-    const broken = {
-      organization: {
-        findMany: () => Promise.reject(Object.assign(new Error('db down'), { code: 'P1001' })),
-      },
-    };
     const job = createExpiryJob({
-      prisma: broken as never,
+      listOrganizations: () =>
+        Promise.reject(Object.assign(new Error('db down'), { code: 'P1001' })),
+      scopeFor: realDeps.scopeFor,
       audit: { record: async () => undefined },
       logger: logger as unknown as Logger,
     });

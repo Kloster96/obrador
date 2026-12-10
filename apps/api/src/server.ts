@@ -5,6 +5,7 @@ import { buildAuthConfig } from './auth/auth-config.js';
 import { createPasswordHasher, hashProfileFor } from './auth/password-hasher.js';
 import { createApiModule } from './composition.js';
 import { createPrismaClient } from './db/client.js';
+import { scopedPrisma } from './db/scoped-prisma.js';
 import { createExpiryJob, startExpiryScheduler } from './documents/expiry-job.js';
 import { createSmtpMailer } from './mail/smtp-mailer.js';
 import { createS3Storage } from './storage/s3-storage.js';
@@ -68,9 +69,17 @@ function main(): void {
   server.headersTimeout = Math.min(env.REQUEST_TIMEOUT_MS, 15_000);
 
   // Expired documents: in-process, checked every 15 minutes, runs at most once an hour. Tests never
-  // start it (buildTestEnv does not know it); they call createExpiryJob directly.
+  // start it (buildTestEnv does not know it); they call createExpiryJob directly. The job never
+  // holds the unscoped client: it gets the organization list (id and time zone only) and a way to
+  // build the scoped client of each one.
   const stopExpiryScheduler = startExpiryScheduler(
-    createExpiryJob({ prisma, audit: api.audit, logger }),
+    createExpiryJob({
+      listOrganizations: () =>
+        prisma.organization.findMany({ select: { id: true, timezone: true } }),
+      scopeFor: (organizationId) => scopedPrisma(prisma, organizationId),
+      audit: api.audit,
+      logger,
+    }),
   );
 
   const shutdown = (signal: string): void => {

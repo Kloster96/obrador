@@ -1,8 +1,7 @@
 import type { Logger } from 'pino';
 import type { AuditService } from '../audit/audit-service.js';
 import { bestEffortAudit, reportBestEffortFailure } from '../audit/best-effort.js';
-import type { PrismaClient } from '../db/client.js';
-import { scopedPrisma } from '../db/scoped-prisma.js';
+import type { ScopedPrisma } from '../db/scoped-prisma.js';
 import { todayInTimeZone } from '../time/today-in-time-zone.js';
 
 /**
@@ -13,12 +12,10 @@ import { todayInTimeZone } from '../time/today-in-time-zone.js';
  * Only APPROVED and PENDING_REVIEW documents change; REJECTED and EXPIRED ones are left alone
  * (a rejected document keeps its review trail). Idempotent: a second run finds nothing to do.
  *
- * DELIBERATE exception to the scoped-client rule (ADR-005): this file is in the allowlist of
- * test/unscoped-client-guard.test.ts and may use the UNSCOPED client for exactly ONE thing, listing
- * `{ id, timezone }` of every organization, because the job has to visit all of them and no
- * request (hence no organization) exists. Everything else runs through `scopedPrisma(...)` for one
- * organization at a time. The same test scans this file and fails if the unscoped client is used
- * for anything else (or if raw SQL appears).
+ * No unscoped client here (ADR-005): the job has to visit every organization and no request
+ * (hence no organization) exists, so the composition root (server.ts, already allowlisted) injects
+ * two functions: `listOrganizations()` (only `{ id, timezone }`) and `scopeFor(id)` (the scoped
+ * client of one organization). Every document query runs through the latter.
  *
  * One organization failing (a bad time zone, a database error) never stops the others: it is
  * reported with the error name and code only (no organization or document data) and the next run
@@ -49,8 +46,16 @@ export interface ExpiryJob {
   runIfDue(): Promise<void>;
 }
 
+export interface OrganizationClock {
+  id: string;
+  timezone: string;
+}
+
 export interface ExpiryJobDeps {
-  prisma: PrismaClient;
+  /** Every organization, only its id and time zone (built by the composition root). */
+  listOrganizations: () => Promise<OrganizationClock[]>;
+  /** The scoped client of one organization (`scopedPrisma(prisma, id)` in the composition root). */
+  scopeFor: (organizationId: string) => ScopedPrisma;
   audit: AuditService;
   logger: Logger;
   now?: () => Date;
@@ -64,9 +69,9 @@ export function createExpiryJob(deps: ExpiryJobDeps): ExpiryJob {
   let lastRun = 0;
   let running = false;
 
-  async function expireOrganization(organization: { id: string; timezone: string }, at: Date) {
+  async function expireOrganization(organization: OrganizationClock, at: Date) {
     const today = todayInTimeZone(organization.timezone, at);
-    const db = scopedPrisma(deps.prisma, organization.id);
+    const db = deps.scopeFor(organization.id);
     const where = {
       status: { in: ['APPROVED', 'PENDING_REVIEW'] as ('APPROVED' | 'PENDING_REVIEW')[] },
       expiryDate: { lt: toDbDate(today) },
@@ -92,9 +97,7 @@ export function createExpiryJob(deps: ExpiryJobDeps): ExpiryJob {
   }
 
   async function markExpiredDocuments(now: Date): Promise<ExpiryRunResult> {
-    const organizations = await deps.prisma.organization.findMany({
-      select: { id: true, timezone: true },
-    });
+    const organizations = await deps.listOrganizations();
     const result: ExpiryRunResult = {
       organizations: organizations.length,
       failedOrganizations: 0,
