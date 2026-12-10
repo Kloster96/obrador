@@ -20,6 +20,7 @@
     "db:generate": "node --env-file-if-exists=../../.env ../../node_modules/prisma/build/index.js generate",
     "db:migrate": "node --env-file-if-exists=../../.env ../../node_modules/prisma/build/index.js migrate dev",
     "db:deploy": "node --env-file-if-exists=../../.env ../../node_modules/prisma/build/index.js migrate deploy",
+    "db:drift": "node --env-file-if-exists=../../.env ../../node_modules/prisma/build/index.js migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code",
     "db:studio": "node --env-file-if-exists=../../.env ../../node_modules/prisma/build/index.js studio"
   },
   "dependencies": {
