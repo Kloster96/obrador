@@ -124,4 +124,22 @@ describe('permission matrix (role x action)', () => {
     expect(hasPermission('ADMIN', 'nope.nothing' as Permission)).toBe(false);
     expect(hasPermission('ROOT' as never, 'users.read')).toBe(false);
   });
+  it('gives each role the document permissions the author approved', () => {
+    const matrix = {
+      'employee-documents.read': [ROLES.ADMIN, ROLES.HSE, ROLES.SUPERVISOR, ROLES.VIEWER],
+      'employee-documents.upload': [ROLES.ADMIN, ROLES.HSE, ROLES.SUPERVISOR],
+      'employee-documents.download': [ROLES.ADMIN, ROLES.HSE, ROLES.SUPERVISOR],
+      'company-documents.read': [ROLES.ADMIN, ROLES.HSE, ROLES.SUPERVISOR, ROLES.VIEWER],
+      'company-documents.upload': [ROLES.ADMIN, ROLES.HSE],
+      'company-documents.download': [ROLES.ADMIN, ROLES.HSE],
+    } as const;
+    const everyRole = [ROLES.ADMIN, ROLES.HSE, ROLES.SUPERVISOR, ROLES.VIEWER, ROLES.SERVICE];
+    for (const [permission, allowed] of Object.entries(matrix)) {
+      for (const role of everyRole) {
+        expect(hasPermission(role, permission as Permission), `${role} ${permission}`).toBe(
+          (allowed as readonly string[]).includes(role),
+        );
+      }
+    }
+  });
 });

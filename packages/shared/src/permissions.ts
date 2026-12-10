@@ -44,6 +44,15 @@ export const PERMISSIONS = {
   // Which document types each client requires.
   'client-requirements.read': EVERY_HUMAN_ROLE,
   'client-requirements.manage': [ADMIN, HSE],
+  // Documents of employees. SUPERVISOR acts only on their own crew (object-level rule in the
+  // service). VIEWER sees metadata but cannot download files.
+  'employee-documents.read': EVERY_HUMAN_ROLE,
+  'employee-documents.upload': [ADMIN, HSE, SUPERVISOR],
+  'employee-documents.download': [ADMIN, HSE, SUPERVISOR],
+  // Documents of the company itself (insurance, ART...). A SUPERVISOR can see them, not upload them.
+  'company-documents.read': EVERY_HUMAN_ROLE,
+  'company-documents.upload': [ADMIN, HSE],
+  'company-documents.download': [ADMIN, HSE],
 } as const satisfies Record<string, readonly Role[]>;
 
 export type Permission = keyof typeof PERMISSIONS;
