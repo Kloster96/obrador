@@ -501,6 +501,23 @@ describe('upload concurrency and declared size', () => {
     expect(uploadSlots.inFlight()).toBe(0);
   });
 
+  it('answers 429 to a user who already holds their share of slots, while others still upload', async () => {
+    const uploadSlots = createUploadSlots(4, 1);
+    const s = await setupDocuments({ uploadSlots });
+    const held = uploadSlots.tryAcquire(s.admin.id);
+
+    const mine = await upload(s.app, s.admin, path(s), { file: pdf, fields: fields(s) });
+    expect(mine.status).toBe(429);
+    expect(mine.body.error.code).toBe('UPLOADS_IN_PROGRESS');
+    expect(mine.headers['retry-after']).toBe('5');
+    expect(s.storage.objects.size).toBe(0);
+
+    const other = await upload(s.app, s.hse, path(s), { file: pdf, fields: fields(s) });
+    expect(other.status).toBe(201);
+    held?.();
+    expect(uploadSlots.inFlight()).toBe(0);
+  });
+
   it('frees the slot after a failed upload too', async () => {
     const uploadSlots = createUploadSlots(1);
     const s = await setupDocuments({ uploadSlots });

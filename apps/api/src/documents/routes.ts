@@ -42,7 +42,9 @@ export function createDocumentsRouter({
   uploadSlots,
 }: DocumentsRouterDeps): Router {
   const router = Router();
-  const admitUpload = uploadGate(uploadSlots);
+  const admitUpload = uploadGate(uploadSlots, {
+    userKeyOf: (req) => requireAuthContext(req).auth.user.id,
+  });
   const uploadLimit = limiter(config.rateLimits.uploadDocument, {
     keyGenerator: (req) => `user:${requireAuthContext(req).auth.user.id}`,
   });
