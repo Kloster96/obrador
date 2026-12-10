@@ -99,8 +99,9 @@ export function createDocumentTypeService(deps: DocumentTypeServiceDeps): Docume
   }
 
   /**
-   * Friendly 409, case-insensitive. The unique index (exact spelling) stays the real guard, so
-   * two simultaneous requests that differ only in case can both pass: accepted, documented.
+   * Friendly 409, case-insensitive. The real guard is the unique index on
+   * ("organizationId", lower("name")) (migration 20261209180000): of two simultaneous requests that
+   * differ only in case, the second one gets a P2002, mapped to the same 409.
    */
   async function assertNameFree({ db }: DocumentTypeContext, name: string, excludeId?: string) {
     const others = excludeId === undefined ? {} : { NOT: { id: excludeId } };

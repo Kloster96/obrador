@@ -146,8 +146,9 @@ model Employee {
 model DocumentType {
   id                  String        @id @default(uuid()) @db.Uuid
   organizationId      String        @db.Uuid
-  /// Unique per organization with the EXACT spelling at the database; the service also refuses a
-  /// name that differs only in case (Prisma cannot declare a lower(name) index).
+  /// Unique per organization WITHOUT distinguishing case: the unique index on
+  /// ("organizationId", lower("name")) lives only in migration 20261209180000 (Prisma cannot
+  /// declare an expression index, and `migrate diff` ignores it: no drift).
   name                String
   scope               DocumentScope
   /// NULL: no fixed validity, the expiry is entered when the document is uploaded.

@@ -153,6 +153,36 @@ describe('POST /api/document-types', () => {
     expect(dup.body.error.code).toBe('DOCUMENT_TYPE_NAME_TAKEN');
   });
 
+  it('the database rejects two names of one organization that differ only in case', async () => {
+    const { user } = await setup();
+    const org = { organizationId: user.organizationId };
+    await createTestDocumentType(db, { ...org, name: 'Curso altura' });
+    // P2002 is what the service maps to 409 DOCUMENT_TYPE_NAME_TAKEN.
+    await expect(
+      createTestDocumentType(db, { ...org, name: 'CURSO ALTURA' }),
+    ).rejects.toMatchObject({ code: 'P2002' });
+    // Another organization is not affected.
+    const other = await createTestUser(db, { label: 'beto' });
+    await createTestDocumentType(db, {
+      organizationId: other.organizationId,
+      name: 'CURSO ALTURA',
+    });
+  });
+
+  it('two simultaneous creations that differ only in case: one 201, one 409', async () => {
+    const { app, auth } = await setup();
+    const [a, b] = await Promise.all(
+      ['Curso altura', 'CURSO altura'].map((name) =>
+        request(app).post('/api/document-types').set(auth).send(body({ name })),
+      ),
+    );
+    expect([a!.status, b!.status].sort()).toEqual([201, 409]);
+    expect([a!, b!].find((r) => r.status === 409)!.body.error.code).toBe(
+      'DOCUMENT_TYPE_NAME_TAKEN',
+    );
+    expect(await db.documentType.count()).toBe(1);
+  });
+
   it('lets two organizations have a type with the same name', async () => {
     const { app, auth } = await setup();
     const other = await signIn(app, await createTestUser(db, { label: 'beto' }));
