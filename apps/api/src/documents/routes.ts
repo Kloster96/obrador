@@ -13,6 +13,7 @@ import { requireAuthContext, requirePermission } from '../auth/guards.js';
 import { uploadGate, type UploadSlots } from '../files/upload-gate.js';
 import { singleFileUpload } from '../files/upload-middleware.js';
 import { clientInfo } from '../http/client-info.js';
+import { checkIdempotencyKey, idempotencyKeyOf } from '../http/idempotency-key.js';
 import { limiter } from '../http/rate-limit.js';
 import { uploadRequestTimeout } from '../http/request-timeout.js';
 import { validate } from '../http/validate.js';
@@ -29,8 +30,8 @@ export interface DocumentsRouterDeps {
 /**
  * Full paths; every route is requireAuth -> requirePermission(action) -> validate -> handler.
  * Upload routes add, in this order: the per-user rate limit, the longer upload timeout (120 s
- * instead of 30 s, for slow mobile links), the admission gate (declared size and in-flight slots,
- * see files/upload-gate.ts) and the multipart parser, so nobody makes the server buffer a file
+ * instead of 30 s, for slow mobile links), the Idempotency-Key format check, the admission gate
+ * (declared size and in-flight slots, see files/upload-gate.ts) and the multipart parser, so nobody makes the server buffer a file
  * without a session, the right role, quota left and a free slot.
  * Which employee a SUPERVISOR may reach is decided in the service.
  */
@@ -61,6 +62,7 @@ export function createDocumentsRouter({
     requirePermission('employee-documents.upload'),
     uploadLimit,
     uploadRequestTimeout,
+    checkIdempotencyKey,
     admitUpload,
     singleFileUpload,
     validate({ params: idParamsSchema, body: uploadDocumentBodySchema }),
@@ -70,7 +72,9 @@ export function createDocumentsRouter({
         idOf(req),
         req.validated.body as UploadDocumentBody,
         fileOf(req),
+        idempotencyKeyOf(req),
       );
+      // A replayed key answers exactly like the original creation.
       res.status(201).json({ document });
     },
   );
@@ -107,6 +111,7 @@ export function createDocumentsRouter({
     requirePermission('company-documents.upload'),
     uploadLimit,
     uploadRequestTimeout,
+    checkIdempotencyKey,
     admitUpload,
     singleFileUpload,
     validate({ body: uploadDocumentBodySchema }),
@@ -115,7 +120,9 @@ export function createDocumentsRouter({
         ctxOf(req),
         req.validated.body as UploadDocumentBody,
         fileOf(req),
+        idempotencyKeyOf(req),
       );
+      // A replayed key answers exactly like the original creation.
       res.status(201).json({ document });
     },
   );

@@ -238,6 +238,8 @@ model EmployeeDocument {
   reviewedById    String?        @db.Uuid
   reviewedAt      DateTime?
   rejectionReason String?
+  /// Optional client-generated UUID (Idempotency-Key header): a retried upload returns this row.
+  idempotencyKey  String?        @db.Uuid
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @updatedAt
 
@@ -250,6 +252,8 @@ model EmployeeDocument {
 
   /// Target of the composite foreign keys of org-owned child tables (ADR-005).
   @@unique([id, organizationId])
+  /// One key per organization AND uploader; rows without a key (NULL) never collide.
+  @@unique([organizationId, uploadedById, idempotencyKey])
   @@index([organizationId, status])
   @@index([employeeId, documentTypeId])
   @@index([expiryDate])
@@ -272,6 +276,8 @@ model CompanyDocument {
   reviewedById    String?        @db.Uuid
   reviewedAt      DateTime?
   rejectionReason String?
+  /// Optional client-generated UUID (Idempotency-Key header): a retried upload returns this row.
+  idempotencyKey  String?        @db.Uuid
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @updatedAt
 
@@ -282,6 +288,8 @@ model CompanyDocument {
 
   /// Target of the composite foreign keys of org-owned child tables (ADR-005).
   @@unique([id, organizationId])
+  /// One key per organization AND uploader; rows without a key (NULL) never collide.
+  @@unique([organizationId, uploadedById, idempotencyKey])
   @@index([organizationId, status])
   @@index([documentTypeId])
   @@index([expiryDate])

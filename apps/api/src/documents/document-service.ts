@@ -35,7 +35,12 @@ import { buildDownloadFileName, initialStatus, resolveDates } from './upload-rul
  *    object nobody points at: documented in docs/seguridad.md;
  *  - medical types take no file at all (docs/reglas-de-negocio.md, supuesto 12);
  *  - the storage key is `{organizationId}/{uuid}`, never derived from the original filename, and
- *    never leaves this module (the DTO has `hasFile`, not the key).
+ *    never leaves this module (the DTO has `hasFile`, not the key);
+ *  - an optional Idempotency-Key (per organization AND uploader) makes a retried upload return the
+ *    document it already created, without storing the file again. It is checked after the form is
+ *    parsed (the target is in it) and BEFORE anything is stored. Two simultaneous requests with the
+ *    same key both pass that check: the unique index lets one row in, the loser's object is
+ *    deleted by the usual compensation and the loser answers with the winner's document.
  */
 
 export interface DocumentContext {
@@ -58,6 +63,7 @@ export interface DocumentService {
     employeeId: string,
     body: UploadDocumentBody,
     file: Buffer | undefined,
+    idempotencyKey?: string,
   ): Promise<DocumentDto>;
   listEmployeeDocuments(
     ctx: DocumentContext,
@@ -69,6 +75,7 @@ export interface DocumentService {
     ctx: DocumentContext,
     body: UploadDocumentBody,
     file: Buffer | undefined,
+    idempotencyKey?: string,
   ): Promise<DocumentDto>;
   listCompanyDocuments(
     ctx: DocumentContext,
@@ -123,6 +130,21 @@ const EXTENSIONS: Record<string, string> = {
 };
 
 const isoDate = (date: Date): string => date.toISOString().slice(0, 10);
+
+/** What an upload is FOR: an Idempotency-Key may only ever be replayed for the same target. */
+type UploadTarget =
+  | { scope: 'EMPLOYEE'; employeeId: string; documentTypeId: string }
+  | { scope: 'COMPANY'; documentTypeId: string };
+
+const KEY_REUSED = () =>
+  new AppError(
+    422,
+    'IDEMPOTENCY_KEY_REUSED',
+    'Esa clave de reintento (Idempotency-Key) ya se usó para otra carga. Generá una nueva para esta carga.',
+  );
+
+const isUniqueViolation = (err: unknown): boolean =>
+  typeof err === 'object' && err !== null && (err as { code?: unknown }).code === 'P2002';
 const toDbDate = (value: string): Date => new Date(`${value}T00:00:00.000Z`);
 
 /** Explicit mapper: the DB row is never spread into a response, and the storage key never leaves. */
@@ -303,6 +325,60 @@ export function createDocumentService(deps: DocumentServiceDeps): DocumentServic
     }
   }
 
+  /**
+   * The document this user already created with `key` (in either table): its DTO when the target
+   * is the same, 422 IDEMPOTENCY_KEY_REUSED when it is not (never another resource), null when the
+   * key was never used. The DTO shows the CURRENT state (it may have been reviewed since).
+   */
+  async function replay(
+    { db, actor }: DocumentContext,
+    key: string | undefined,
+    target: UploadTarget,
+  ): Promise<DocumentDto | null> {
+    if (key === undefined) return null;
+    const where = { uploadedById: actor.id, idempotencyKey: key };
+    const [employeeRow, companyRow] = await Promise.all([
+      db.employeeDocument.findFirst({ where }),
+      db.companyDocument.findFirst({ where }),
+    ]);
+    if (employeeRow) {
+      const same =
+        target.scope === 'EMPLOYEE' &&
+        employeeRow.employeeId === target.employeeId &&
+        employeeRow.documentTypeId === target.documentTypeId;
+      if (!same) throw KEY_REUSED();
+      return toDocumentDto(employeeRow, 'EMPLOYEE', actor);
+    }
+    if (companyRow) {
+      const same =
+        target.scope === 'COMPANY' && companyRow.documentTypeId === target.documentTypeId;
+      if (!same) throw KEY_REUSED();
+      return toDocumentDto(companyRow, 'COMPANY', actor);
+    }
+    return null;
+  }
+
+  /**
+   * Runs the store-and-persist step; if it lost a same-key race (unique violation), its object was
+   * already removed by the compensation and the winner's document is returned instead.
+   */
+  async function persistOrReplay<Row>(
+    ctx: DocumentContext,
+    key: string | undefined,
+    target: UploadTarget,
+    write: () => Promise<Row>,
+  ): Promise<{ created: Row } | { replayed: DocumentDto }> {
+    try {
+      return { created: await write() };
+    } catch (error) {
+      if (key !== undefined && isUniqueViolation(error)) {
+        const winner = await replay(ctx, key, target);
+        if (winner) return { replayed: winner };
+      }
+      throw error;
+    }
+  }
+
   const uploadAuditSnapshot = (row: DocumentRow) => ({
     ...(row.employeeId === undefined ? {} : { employeeId: row.employeeId }),
     documentTypeId: row.documentTypeId,
@@ -352,9 +428,17 @@ export function createDocumentService(deps: DocumentServiceDeps): DocumentServic
   }
 
   return {
-    async uploadEmployeeDocument(ctx, employeeId, body, buffer) {
+    async uploadEmployeeDocument(ctx, employeeId, body, buffer, idempotencyKey) {
       const { db, actor } = ctx;
       const employee = await loadEmployee(ctx, employeeId);
+      const target: UploadTarget = {
+        scope: 'EMPLOYEE',
+        employeeId: employee.id,
+        documentTypeId: body.documentTypeId,
+      };
+      // A retry answers with what the first attempt created, even if the rules changed since.
+      const replayed = await replay(ctx, idempotencyKey, target);
+      if (replayed) return replayed;
       if (!employee.active) {
         throw new AppError(
           409,
@@ -366,21 +450,26 @@ export function createDocumentService(deps: DocumentServiceDeps): DocumentServic
       assertTypeUsable(type, 'EMPLOYEE');
       const prepared = await prepare(ctx, type, body, buffer);
 
-      const row = await storeThenPersist(ctx, prepared, buffer, (stored) =>
-        db.employeeDocument.create({
-          data: {
-            organizationId: actor.organizationId,
-            employeeId: employee.id,
-            documentTypeId: type.id,
-            ...stored,
-            issueDate: prepared.issueDate,
-            expiryDate: prepared.expiryDate,
-            medicalResult: prepared.medicalResult,
-            status: prepared.status,
-            uploadedById: actor.id,
-          },
-        }),
+      const outcome = await persistOrReplay(ctx, idempotencyKey, target, () =>
+        storeThenPersist(ctx, prepared, buffer, (stored) =>
+          db.employeeDocument.create({
+            data: {
+              organizationId: actor.organizationId,
+              employeeId: employee.id,
+              documentTypeId: type.id,
+              ...stored,
+              issueDate: prepared.issueDate,
+              expiryDate: prepared.expiryDate,
+              medicalResult: prepared.medicalResult,
+              status: prepared.status,
+              uploadedById: actor.id,
+              idempotencyKey: idempotencyKey ?? null,
+            },
+          }),
+        ),
       );
+      if ('replayed' in outcome) return outcome.replayed;
+      const row = outcome.created;
       await auditAfterWrite.record({
         organizationId: actor.organizationId,
         actorUserId: actor.id,
@@ -432,25 +521,33 @@ export function createDocumentService(deps: DocumentServiceDeps): DocumentServic
       );
     },
 
-    async uploadCompanyDocument(ctx, body, buffer) {
+    async uploadCompanyDocument(ctx, body, buffer, idempotencyKey) {
       const { db, actor } = ctx;
+      const target: UploadTarget = { scope: 'COMPANY', documentTypeId: body.documentTypeId };
+      const replayed = await replay(ctx, idempotencyKey, target);
+      if (replayed) return replayed;
       const type = await loadType(ctx, body.documentTypeId);
       assertTypeUsable(type, 'COMPANY');
       const prepared = await prepare(ctx, type, body, buffer);
 
-      const row = await storeThenPersist(ctx, prepared, buffer, (stored) =>
-        db.companyDocument.create({
-          data: {
-            organizationId: actor.organizationId,
-            documentTypeId: type.id,
-            ...stored,
-            issueDate: prepared.issueDate,
-            expiryDate: prepared.expiryDate,
-            status: prepared.status,
-            uploadedById: actor.id,
-          },
-        }),
+      const outcome = await persistOrReplay(ctx, idempotencyKey, target, () =>
+        storeThenPersist(ctx, prepared, buffer, (stored) =>
+          db.companyDocument.create({
+            data: {
+              organizationId: actor.organizationId,
+              documentTypeId: type.id,
+              ...stored,
+              issueDate: prepared.issueDate,
+              expiryDate: prepared.expiryDate,
+              status: prepared.status,
+              uploadedById: actor.id,
+              idempotencyKey: idempotencyKey ?? null,
+            },
+          }),
+        ),
       );
+      if ('replayed' in outcome) return outcome.replayed;
+      const row = outcome.created;
       await auditAfterWrite.record({
         organizationId: actor.organizationId,
         actorUserId: actor.id,

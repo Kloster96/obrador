@@ -38,6 +38,14 @@ export const uploadDocumentBodySchema = z
   })
   .strict();
 
+/**
+ * Optional header of both upload routes: a UUID the client generates once per upload attempt and
+ * resends unchanged on every retry. The API returns the document it already created for that key
+ * (per organization and user) instead of creating another one.
+ */
+export const IDEMPOTENCY_KEY_HEADER = 'Idempotency-Key';
+export const idempotencyKeySchema = z.uuid();
+
 export const listEmployeeDocumentsQuerySchema = paginationQuerySchema
   .extend({
     status: z.enum(DOCUMENT_STATUSES).optional(),
