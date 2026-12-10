@@ -150,6 +150,19 @@ describe('POST /api/employees', () => {
     expect(await db.employee.count()).toBe(1);
   });
 
+  it('two simultaneous creations of the same employee: one 201, one 409', async () => {
+    const { app, auth } = await setup();
+    const sent = newBody();
+    const [a, b] = await Promise.all(
+      [sent, sent].map((one) => request(app).post('/api/employees').set(auth).send(one)),
+    );
+    expect([a!.status, b!.status].sort()).toEqual([201, 409]);
+    expect(['EMPLOYEE_FILE_NUMBER_TAKEN', 'EMPLOYEE_CUIL_TAKEN']).toContain(
+      [a!, b!].find((r) => r.status === 409)!.body.error.code,
+    );
+    expect(await db.employee.count()).toBe(1);
+  });
+
   it('lets another organization reuse a file number and a CUIL', async () => {
     const { app, auth } = await setup();
     const otherAdmin = await createTestUser(db, { label: 'beto' });

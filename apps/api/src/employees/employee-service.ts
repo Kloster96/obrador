@@ -162,15 +162,20 @@ export function createEmployeeService(deps: EmployeeServiceDeps): EmployeeServic
     }
   }
 
-  /** Two simultaneous requests can both pass the read: the index rejects the second one. */
+  /**
+   * Two simultaneous requests can both pass the read: the index rejects the second one. The re-read
+   * names the conflicting field; if it finds nothing (the other row changed meanwhile), the answer
+   * is still a 409, with the generic stable code, never a 500.
+   */
   async function translateUniqueViolation(
     ctx: EmployeeContext,
     err: unknown,
     fields: { fileNumber?: string; cuil?: string },
     excludeId?: string,
   ): Promise<never> {
-    if (isUniqueViolation(err)) await assertNoConflict(ctx, fields, excludeId);
-    throw err;
+    if (!isUniqueViolation(err)) throw err;
+    await assertNoConflict(ctx, fields, excludeId);
+    throw new AppError(409, 'CONFLICT', 'Otro cambio simultáneo impidió guardar. Probá de nuevo.');
   }
 
   const record = (

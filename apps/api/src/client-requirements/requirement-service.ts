@@ -148,7 +148,12 @@ export function createRequirementService(deps: RequirementServiceDeps): Requirem
       await assertClient(ctx, clientId);
       const row = await ctx.db.clientRequirement.findFirst({ where: { clientId, documentTypeId } });
       if (!row) throw notFound('El cliente no exige ese tipo de documento.');
-      await ctx.db.clientRequirement.delete({ where: { id: row.id } });
+      // deleteMany instead of delete: of two simultaneous removals, the second one deletes nothing
+      // and gets the same 404 (a delete by id would throw P2025, a 500).
+      const { count } = await ctx.db.clientRequirement.deleteMany({
+        where: { clientId, documentTypeId },
+      });
+      if (count === 0) throw notFound('El cliente no exige ese tipo de documento.');
       await record(ctx, 'CLIENT_REQUIREMENT_REMOVED', row.id, {
         before: { clientId, documentTypeId },
       });

@@ -183,6 +183,18 @@ describe('POST /api/document-types', () => {
     expect(await db.documentType.count()).toBe(1);
   });
 
+  it('two simultaneous creations with the same name: one 201, one 409', async () => {
+    const { app, auth } = await setup();
+    const [a, b] = await Promise.all(
+      [1, 2].map(() => request(app).post('/api/document-types').set(auth).send(body())),
+    );
+    expect([a!.status, b!.status].sort()).toEqual([201, 409]);
+    expect([a!, b!].find((r) => r.status === 409)!.body.error.code).toBe(
+      'DOCUMENT_TYPE_NAME_TAKEN',
+    );
+    expect(await db.documentType.count()).toBe(1);
+  });
+
   it('lets two organizations have a type with the same name', async () => {
     const { app, auth } = await setup();
     const other = await signIn(app, await createTestUser(db, { label: 'beto' }));

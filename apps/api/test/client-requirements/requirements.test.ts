@@ -238,6 +238,46 @@ describe('GET /api/clients/:clientId/requirements', () => {
   });
 });
 
+describe('simultaneous requests on one requirement', () => {
+  beforeEach(resetDatabase);
+
+  it('two simultaneous additions of the same type: one 201, one 409', async () => {
+    const { app, user, client, auth } = await setup();
+    const type = await createTestDocumentType(db, { organizationId: user.organizationId });
+    const [a, b] = await Promise.all(
+      [1, 2].map(() =>
+        request(app)
+          .post(`/api/clients/${client.id}/requirements`)
+          .set(auth)
+          .send({ documentTypeId: type.id }),
+      ),
+    );
+    expect([a!.status, b!.status].sort()).toEqual([201, 409]);
+    expect([a!, b!].find((r) => r.status === 409)!.body.error.code).toBe(
+      'CLIENT_REQUIREMENT_ALREADY_EXISTS',
+    );
+    expect(await db.clientRequirement.count()).toBe(1);
+  });
+
+  it('two simultaneous removals: one 204, one 404, and a single audit row', async () => {
+    const { app, user, client, auth } = await setup();
+    const type = await createTestDocumentType(db, { organizationId: user.organizationId });
+    await createTestRequirement(db, {
+      organizationId: user.organizationId,
+      clientId: client.id,
+      documentTypeId: type.id,
+    });
+    const [a, b] = await Promise.all(
+      [1, 2].map(() =>
+        request(app).delete(`/api/clients/${client.id}/requirements/${type.id}`).set(auth),
+      ),
+    );
+    expect([a!.status, b!.status].sort()).toEqual([204, 404]);
+    expect(await db.clientRequirement.count()).toBe(0);
+    expect(await db.auditLog.count({ where: { action: 'CLIENT_REQUIREMENT_REMOVED' } })).toBe(1);
+  });
+});
+
 describe('DELETE /api/clients/:clientId/requirements/:documentTypeId', () => {
   beforeEach(resetDatabase);
 

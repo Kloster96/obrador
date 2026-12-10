@@ -71,6 +71,18 @@ describe('POST /api/clients', () => {
     expect(await db.client.count()).toBe(1);
   });
 
+  it('two simultaneous creations with the same CUIT: one 201, one 409', async () => {
+    const { app, auth } = await setup();
+    const [a, b] = await Promise.all(
+      [body(), body({ name: 'Otra' })].map((sent) =>
+        request(app).post('/api/clients').set(auth).send(sent),
+      ),
+    );
+    expect([a!.status, b!.status].sort()).toEqual([201, 409]);
+    expect([a!, b!].find((r) => r.status === 409)!.body.error.code).toBe('CLIENT_TAX_ID_TAKEN');
+    expect(await db.client.count()).toBe(1);
+  });
+
   it('lets two organizations have a client with the same CUIT', async () => {
     const { app, auth } = await setup();
     const otherAdmin = await createTestUser(db, { label: 'beto' });

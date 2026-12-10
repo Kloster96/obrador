@@ -53,7 +53,7 @@ Flujo típico: `login` → usar el access token → cuando vence (`401 UNAUTHENT
 | 409  | `EMPLOYEE_CUIL_TAKEN`                           | Ya existe un empleado con ese CUIL en la organización.                                                                                                                  |
 | 409  | `DOCUMENT_TYPE_NAME_TAKEN`                      | Ya existe un tipo de documento con ese nombre en la organización (sin distinguir mayúsculas).                                                                           |
 | 409  | `CLIENT_REQUIREMENT_ALREADY_EXISTS`             | El cliente ya exige ese tipo de documento.                                                                                                                              |
-| 409  | `CONFLICT`                                      | Email ya usado, regla "siempre un ADMIN activo", o estado que no admite la acción.                                                                                      |
+| 409  | `CONFLICT`                                      | Email ya usado, regla "siempre un ADMIN activo", estado que no admite la acción, o un cambio simultáneo que impidió guardar (reintentá).                                |
 | 413  | `PAYLOAD_TOO_LARGE`                             | Body de más de 1 MB.                                                                                                                                                    |
 | 415  | `UNSUPPORTED_MEDIA_TYPE`                        | Charset distinto de UTF-8 (`charset=latin1`) o `Content-Encoding` no soportado. Se envía JSON en UTF-8.                                                                 |
 | 422  | `INVALID_SUPERVISOR`                            | El supervisor asignado no existe en la organización, está desactivado o no tiene rol `SUPERVISOR`.                                                                      |
@@ -376,7 +376,7 @@ Enmascarado: `"dni": "****5678"`, `"cuil": "**-****5678-*"`, `"personalDataMaske
 | `hireDate`     | string      | fecha `YYYY-MM-DD` (fechas imposibles como `2026-02-30` dan `400`)                                                                         |
 | `supervisorId` | uuid o null | opcional; usuario **activo** con rol `SUPERVISOR` de la organización                                                                       |
 
-Cualquier otro campo (`organizationId`, `active`, `id`, `role`…) da `400`. `201` → `{ "employee": EmployeeDto }` (el alta nace activa). Errores: `400 VALIDATION_ERROR` (los valores enviados, incluidos DNI y CUIL, no se repiten en `details`; si el DNI no coincide con los 8 dígitos del medio del CUIL, completado con ceros a la izquierda, el detalle es `{ "location": "body", "path": "dni", "message": "must be the DNI contained in the CUIL" }`), `409 EMPLOYEE_FILE_NUMBER_TAKEN`, `409 EMPLOYEE_CUIL_TAKEN`, `422 INVALID_SUPERVISOR`.
+Cualquier otro campo (`organizationId`, `active`, `id`, `role`…) da `400`. `201` → `{ "employee": EmployeeDto }` (el alta nace activa). Errores: `400 VALIDATION_ERROR` (los valores enviados, incluidos DNI y CUIL, no se repiten en `details`; si el DNI no coincide con los 8 dígitos del medio del CUIL, completado con ceros a la izquierda, el detalle es `{ "location": "body", "path": "dni", "message": "must be the DNI contained in the CUIL" }`), `409 EMPLOYEE_FILE_NUMBER_TAKEN`, `409 EMPLOYEE_CUIL_TAKEN`, `409 CONFLICT` (un cambio simultáneo impidió guardar y no se pudo identificar el campo; reintentá), `422 INVALID_SUPERVISOR`.
 
 #### `GET /api/employees`
 
@@ -471,7 +471,7 @@ Body `{ "documentTypeId": "<uuid>" }`; cualquier otro campo da `400`. `201` → 
 
 #### `DELETE /api/clients/:clientId/requirements/:documentTypeId`
 
-Sin body. `204`. Borra la fila: un requisito es configuración, no historial (queda registrado en la auditoría). Error: `404` si el cliente no existe o no exige ese tipo.
+Sin body. `204`. Borra la fila: un requisito es configuración, no historial (queda registrado en la auditoría). Error: `404` si el cliente no existe o no exige ese tipo (de dos bajas simultáneas del mismo requisito, una da `204` y la otra `404`).
 
 ## Auditoría de estos endpoints
 
